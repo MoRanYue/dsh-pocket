@@ -1,3 +1,11 @@
+## [3.1.4](https://github.com/MoRanYue/dsh-pocket/compare/v3.1.3...v3.1.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **client:** 隧道未启动时仍可编辑固定域名与 Tunnel Token（上游 [#226](https://github.com/MoRanYue/dsh-pocket/issues/226)） ([dcfe836](https://github.com/MoRanYue/dsh-pocket/commit/dcfe8367bb58bf2bdc5726f97797856e57a00733))
+* **mobile:** 删除抽屉底部的「导出会话日志」按钮 ([81c4e89](https://github.com/MoRanYue/dsh-pocket/commit/81c4e8994bbcd549999645a2c26b637131f6adba))
+
 ## [3.1.3](https://github.com/MoRanYue/dsh-pocket/compare/v3.1.2...v3.1.3) (2026-11-30)
 
 
