@@ -49,6 +49,29 @@ function findFrame(): HTMLElement | null {
 }
 
 /**
+ * Whether a real dialog owns the screen right now.
+ *
+ * DSH ≥ 0.2.2 marks the sidebar surface itself `role="dialog" aria-modal="true"`
+ * while it runs its narrow drawer (ui-sidebar SidebarRoot, inside the shell's
+ * `_sidebarCol` wrapper), so a bare `querySelector('[aria-modal="true"]')` also
+ * matches that surface. Every close guard built on it then reads "a dialog is
+ * open" and bails out: Escape stops closing the drawer, session rows stop
+ * navigating away, and tapping the dimmed area beside the drawer stops closing
+ * it (upstream issue #235).
+ *
+ * Anything inside the sidebar column is skipped rather than counted: that
+ * covers the drawer surface itself, and also the settings / session-log dialogs
+ * the shell portals into the drawer on purpose — closing the drawer would slide
+ * those panels off-screen with it.
+ */
+function hasBlockingModal(): boolean {
+  for (const modal of document.querySelectorAll('[aria-modal="true"]')) {
+    if (modal.closest('[class*="_sidebarCol"]') === null) return true
+  }
+  return false
+}
+
+/**
  * Mobile shell overlay: owns the `data-mobile-nav` marker on the AppFrame
  * element (the CSS restructure keys off it), mirrors the frame's collapsed
  * state into React state, and renders the dimmed backdrop plus a floating
@@ -116,7 +139,7 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
   useEffect(() => {
     if (!mobile || officialDrawer || !open) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && document.querySelector('[aria-modal="true"]') === null) toggleSidebar()
+      if (event.key === 'Escape' && !hasBlockingModal()) toggleSidebar()
     }
     // Capture phase: run before the settings panel's own document-bubble Escape
     // handler, so the modal is still present when we yield to it.
@@ -190,7 +213,7 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
     }
 
     const navigationTarget = (target: EventTarget | null): Element | null => {
-      if (document.querySelector('[aria-modal="true"]') !== null) return null
+      if (hasBlockingModal()) return null
       const frame = document.querySelector('[data-mobile-nav="frame"]')
       if (frame === null || frame.hasAttribute('data-sidebar-collapsed')) return null
       if (!(target instanceof Element)) return null
@@ -275,7 +298,7 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
   useEffect(() => {
     if (!mobile || officialDrawer || !open) return
     const onOutsideClick = (event: MouseEvent) => {
-      if (document.querySelector('[aria-modal="true"]') !== null) return
+      if (hasBlockingModal()) return
       const target = event.target as HTMLElement | null
       if (target === null) return
       if (target.closest(TOGGLE_SELECTOR) !== null) return

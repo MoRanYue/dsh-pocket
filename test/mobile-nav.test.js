@@ -287,6 +287,37 @@ test('DSH 0.2.2 自带开合按钮时，插件自绘的两个入口让位', () =
   assert.ok(TOGGLE_SELECTOR.includes('[data-sidebar-opener]'));
 });
 
+test('官方抽屉本体不算弹窗：点空白 / Escape / 点会话行仍能收回抽屉 (#235)', () => {
+  const overlay = readFileSync(new URL('../client/mobile/MobileNavOverlay.tsx', import.meta.url), 'utf8');
+  // DSH 0.2.2 在窄屏给侧栏本体挂了 role="dialog" aria-modal="true"
+  // （ui-sidebar SidebarRoot 的根节点，位于 AppFrame 的 _sidebarCol 里）。
+  // 裸 querySelector('[aria-modal="true"]') 因此永远命中抽屉自己，三处守卫
+  // 一律误判成「有弹窗」，抽屉只能靠 header 的开合按钮关掉。
+  assert.ok(
+    overlay.includes('function hasBlockingModal()'),
+    '三处守卫要共用一个「有没有真弹窗」的判断',
+  );
+  assert.ok(
+    overlay.includes("[class*=\"_sidebarCol\"]"),
+    '判定必须按侧栏列排除抽屉本体（类名哈希前缀会变，只能按后缀定位）',
+  );
+  // 真正的弹窗：侧栏之外（body 级 portal 的账号浮层、设置面板…）
+  assert.ok(
+    /modal\.closest\('\[class\*="_sidebarCol"\]'\)\s*===\s*null/.test(overlay),
+    '只有侧栏之外的 aria-modal 才算弹窗',
+  );
+  // 三处守卫都必须改走它，不能再出现裸查询（否则同一 bug 立刻复发）
+  assert.equal(
+    (overlay.match(/hasBlockingModal\(\)/g) ?? []).length,
+    4,
+    '定义一次 + Escape / 导航判定 / 点抽屉外各一次',
+  );
+  assert.ok(
+    !/document\.querySelector\('\[aria-modal="true"\]'\)/.test(overlay),
+    '守卫里不许再有裸的 aria-modal 查询',
+  );
+});
+
 test('移除 web-ui-all 在 frame 上的全屏 ::after 遮罩 —— issue #67', () => {
   const css = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8');
   assert.ok(
