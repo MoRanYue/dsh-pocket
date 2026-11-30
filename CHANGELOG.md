@@ -1,3 +1,11 @@
+## [3.1.3](https://github.com/MoRanYue/dsh-pocket/compare/v3.1.2...v3.1.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **client:** 存过的 mobile 布局偏好不再压过窗口宽度（issue [#228](https://github.com/MoRanYue/dsh-pocket/issues/228)） ([1d5cff0](https://github.com/MoRanYue/dsh-pocket/commit/1d5cff0a6ee328d19ef83b9ab9651c717279034e)), closes [#74](https://github.com/MoRanYue/dsh-pocket/issues/74)
+* **mobile:** 侧栏本体不算弹窗，点空白/Escape 仍能收回抽屉 (issue [#235](https://github.com/MoRanYue/dsh-pocket/issues/235)) ([d16139c](https://github.com/MoRanYue/dsh-pocket/commit/d16139c22aa1b0b0031384073d9b701ceed95e00))
+
 ## [3.1.2](https://github.com/MoRanYue/dsh-pocket/compare/v3.1.1...v3.1.2) (2026-11-18)
 
 
