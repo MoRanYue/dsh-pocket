@@ -321,27 +321,23 @@ export function mobileApply(ctx): void {
     }),
   }, MobileNavOverlay))
 
-  // Session log download, relocated from the session header to the drawer
-  // footer on mobile (the header capsule is hidden by CSS); the drawer
-  // footer also hosts the Files action that opens the dsh-web-ui explorer
-  // sheet.
+  // The drawer footer hosts the Files action that opens the dsh-web-ui
+  // explorer sheet. Session-log export stays with DSH: the header's
+  // more-actions menu and the /export command own it.
   ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
     name: 'sidebar.footer.action',
-    id: 'mobile-nav-session-log',
+    id: 'mobile-nav-explorer',
     order: 10,
     locale: NS,
     inject: () => ({
-      downloadSessionLog: (sessionId: string) => ctx.sessionLogDownload.download(sessionId),
       toggleSidebar: () => ctx.layout.toggleSidebar(),
     }),
   }, MobileDrawerFooter))
 }
 
 // Type-only augmentation imports: pull the layout / conversation / sidebar
-// SlotMap merges and the sessionLogDownload service typing into this program
-// without any runtime import.
+// SlotMap merges into this program without any runtime import.
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-import type {} from '@deepseek-ai/dsh-session-log-export/client'

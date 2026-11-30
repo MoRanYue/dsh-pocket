@@ -16,7 +16,7 @@
 
 > **This is a fork of [shaobeichen/dsh-pocket](https://github.com/shaobeichen/dsh-pocket)**, published on npm as `dsh-pocket-fork` (still GPL-2.0). Changes since upstream 2.12.0:
 >
-> - **Mobile UI handed back to DSH**: since DSH 0.2.2 ships its own drawer, 768–1023px icon rail, mobile settings layout and 16px touch input font, the plugin no longer redraws them — it only adds what DSH lacks (safe-area/theme-color, the dsh-web-ui compatibility layer, the single-line stats strip, the session-log entry in the drawer footer). The mobile breakpoint now matches DSH (<768px).
+> - **Mobile UI handed back to DSH**: since DSH 0.2.2 ships its own drawer, 768–1023px icon rail, mobile settings layout and 16px touch input font, the plugin no longer redraws them — it only adds what DSH lacks (safe-area/theme-color, the dsh-web-ui compatibility layer, the single-line stats strip). The mobile breakpoint now matches DSH (<768px).
 > - **Right sidebar handed back to DSH**: DSH auto-fullscreens it below 768px and owns the header-corner entry, so the plugin's own switch is gone.
 > - **On-screen phone keyboard: Enter inserts a newline**, sending is the send button only; a mobile device with a hardware keyboard keeps Enter = send, Shift+Enter = newline.
 >

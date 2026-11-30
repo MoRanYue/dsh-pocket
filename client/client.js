@@ -93,12 +93,6 @@ var MOBILE_ICON_CANDIDATES = {
     "IconPanelLeftOutline16",
     "IconPanelLeftOutline"
   ],
-  download: [
-    "IconDownloadOutlineRegular",
-    "IconDownloadOutlineMedium",
-    "IconDownloadOutline16",
-    "IconDownloadOutline"
-  ],
   folderOpen: [
     "IconFolderOpenOutlineRegular",
     "IconFolderOpenOutlineMedium",
@@ -109,7 +103,6 @@ var MOBILE_ICON_CANDIDATES = {
 };
 var MOBILE_ICON_FALLBACK = {
   panelLeft: "\u2630",
-  download: "\u2913",
   folderOpen: "\u25A4"
 };
 function isRenderableIcon(value) {
@@ -423,8 +416,7 @@ function MobileNavOverlay({ toggleSidebar, t }) {
 // client/mobile/MobileDrawerFooter.tsx
 var primitives3 = __toESM(require("@deepseek-ai/dsh-client-ui-primitives"), 1);
 var icons3 = resolveMobileIcons(primitives3);
-function MobileDrawerFooter({ useSessions, downloadSessionLog, toggleSidebar, t }) {
-  const sessionId = useSessions((state) => state.current);
+function MobileDrawerFooter({ toggleSidebar, t }) {
   const openExplorer = () => {
     document.querySelector('[data-mobile-nav="frame"]')?.setAttribute("data-aionui-explorer-open", "");
     toggleSidebar();
@@ -440,20 +432,6 @@ function MobileDrawerFooter({ useSessions, downloadSessionLog, toggleSidebar, t 
     },
     /* @__PURE__ */ React.createElement(MobileIcon, { icon: icons3.panelLeft, name: "panelLeft", size: 14 }),
     /* @__PURE__ */ React.createElement("span", null, t("files"))
-  ), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      type: "button",
-      "data-mobile-nav": "session-log",
-      "aria-label": t("sessionLog"),
-      title: t("sessionLog"),
-      disabled: sessionId === void 0,
-      onClick: () => {
-        if (sessionId !== void 0) downloadSessionLog(sessionId);
-      }
-    },
-    /* @__PURE__ */ React.createElement(MobileIcon, { icon: icons3.download, name: "download", size: 14 }),
-    /* @__PURE__ */ React.createElement("span", null, t("sessionLog"))
   ));
 }
 
@@ -514,8 +492,8 @@ var MOBILE_CSS = `
   outline-offset: 1px;
 }
 
-/* Drawer footer actions: the relocated Session log download plus the Files
-   action that opens the dsh-web-ui explorer sheet. */
+/* Drawer footer action: the Files entry that opens the dsh-web-ui explorer
+   sheet. Session-log export stays with DSH's header menu and /export. */
 [data-mobile-nav="drawer-actions"] {
   display: inline-flex;
   align-items: center;
@@ -527,7 +505,6 @@ var MOBILE_CSS = `
 [data-mobile-nav-explorer="0"] [data-mobile-nav="explorer"] {
   display: none !important;
 }
-[data-mobile-nav="session-log"],
 [data-mobile-nav="explorer"] {
   display: inline-flex;
   align-items: center;
@@ -545,13 +522,8 @@ var MOBILE_CSS = `
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-[data-mobile-nav="session-log"]:hover:not(:disabled),
 [data-mobile-nav="explorer"]:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, .06));
-}
-[data-mobile-nav="session-log"]:disabled {
-  color: var(--dsw-alias-label-dimmed, rgba(0, 0, 0, .35));
-  cursor: default;
 }
 
 /* Floating fallback button (hero / blank phases without a session header).
@@ -1253,8 +1225,8 @@ var MOBILE_CSS = `
   }
 
   /* ---------- dsh-web-ui polish: drawer footer ----------
-     The injected footer actions (Files + Session log) become two equal pill
-     buttons instead of text-width capsules. */
+     The injected footer action (Files) becomes a full-width pill button
+     instead of a text-width capsule. */
 
   /* The official footerActions row also hosts the remote-web-ui entry
      row (two icon buttons); without wrapping the two groups squeeze each
@@ -1449,7 +1421,6 @@ var MOBILE_CSS = `
   [data-mobile-nav="files"],
   [data-mobile-nav="fab"],
   [data-mobile-nav="backdrop"],
-  [data-mobile-nav="session-log"],
   [data-mobile-nav="explorer"],
   [data-mobile-nav="drawer-actions"] {
     display: none !important;
@@ -1533,21 +1504,18 @@ var zh = {
   "open": "\u6253\u5F00\u76EE\u5F55",
   "close": "\u6536\u8D77\u76EE\u5F55",
   "backdrop": "\u70B9\u51FB\u5173\u95ED\u76EE\u5F55",
-  "sessionLog": "\u5BFC\u51FA\u4F1A\u8BDD\u65E5\u5FD7",
   "files": "\u6587\u4EF6\u6D4F\u89C8"
 };
 var en = {
   "open": "Open directory",
   "close": "Close directory",
   "backdrop": "Click to close directory",
-  "sessionLog": "Session log",
   "files": "Files"
 };
 var ja = {
   "open": "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u958B\u304F",
   "close": "\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u9589\u3058\u308B",
   "backdrop": "\u30AF\u30EA\u30C3\u30AF\u3067\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u3092\u9589\u3058\u308B",
-  "sessionLog": "\u30BB\u30C3\u30B7\u30E7\u30F3\u30ED\u30B0\u3092\u30A8\u30AF\u30B9\u30DD\u30FC\u30C8",
   "files": "\u30D5\u30A1\u30A4\u30EB"
 };
 
@@ -1789,11 +1757,10 @@ function mobileApply(ctx) {
   }, MobileNavOverlay));
   ctx.slots.inject("sidebar.footer.action", () => ctx.slots.register({
     name: "sidebar.footer.action",
-    id: "mobile-nav-session-log",
+    id: "mobile-nav-explorer",
     order: 10,
     locale: NS,
     inject: () => ({
-      downloadSessionLog: (sessionId) => ctx.sessionLogDownload.download(sessionId),
       toggleSidebar: () => ctx.layout.toggleSidebar()
     })
   }, MobileDrawerFooter));
@@ -2056,7 +2023,7 @@ var ja2 = {
 
 // client/index.jsx
 var name = "dsh-pocket-fork";
-var inject = ["slots", "connection", "layout", "locale", "sessionLogDownload"];
+var inject = ["slots", "connection", "layout", "locale"];
 function fmt(t, key, vars) {
   let s = t(key);
   if (vars) {

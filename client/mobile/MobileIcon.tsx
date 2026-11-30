@@ -5,7 +5,7 @@ export interface MobileIconProps {
   /** Icon component resolved from the host primitives namespace (null when absent). */
   icon: unknown
   /** Which fallback glyph to draw when the running DSH has no such export. */
-  name: 'panelLeft' | 'download' | 'folderOpen'
+  name: 'panelLeft' | 'folderOpen'
   /** Square edge in px, forwarded to the host icon. */
   size: number
 }

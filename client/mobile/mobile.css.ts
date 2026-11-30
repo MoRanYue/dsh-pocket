@@ -46,8 +46,8 @@ export const MOBILE_CSS = `
   outline-offset: 1px;
 }
 
-/* Drawer footer actions: the relocated Session log download plus the Files
-   action that opens the dsh-web-ui explorer sheet. */
+/* Drawer footer action: the Files entry that opens the dsh-web-ui explorer
+   sheet. Session-log export stays with DSH's header menu and /export. */
 [data-mobile-nav="drawer-actions"] {
   display: inline-flex;
   align-items: center;
@@ -59,7 +59,6 @@ export const MOBILE_CSS = `
 [data-mobile-nav-explorer="0"] [data-mobile-nav="explorer"] {
   display: none !important;
 }
-[data-mobile-nav="session-log"],
 [data-mobile-nav="explorer"] {
   display: inline-flex;
   align-items: center;
@@ -77,13 +76,8 @@ export const MOBILE_CSS = `
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-[data-mobile-nav="session-log"]:hover:not(:disabled),
 [data-mobile-nav="explorer"]:hover {
   background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, .06));
-}
-[data-mobile-nav="session-log"]:disabled {
-  color: var(--dsw-alias-label-dimmed, rgba(0, 0, 0, .35));
-  cursor: default;
 }
 
 /* Floating fallback button (hero / blank phases without a session header).
@@ -785,8 +779,8 @@ export const MOBILE_CSS = `
   }
 
   /* ---------- dsh-web-ui polish: drawer footer ----------
-     The injected footer actions (Files + Session log) become two equal pill
-     buttons instead of text-width capsules. */
+     The injected footer action (Files) becomes a full-width pill button
+     instead of a text-width capsule. */
 
   /* The official footerActions row also hosts the remote-web-ui entry
      row (two icon buttons); without wrapping the two groups squeeze each
@@ -981,7 +975,6 @@ export const MOBILE_CSS = `
   [data-mobile-nav="files"],
   [data-mobile-nav="fab"],
   [data-mobile-nav="backdrop"],
-  [data-mobile-nav="session-log"],
   [data-mobile-nav="explorer"],
   [data-mobile-nav="drawer-actions"] {
     display: none !important;

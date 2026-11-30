@@ -6,7 +6,6 @@ export const zh = {
   'open': '打开目录',
   'close': '收起目录',
   'backdrop': '点击关闭目录',
-  'sessionLog': '导出会话日志',
   'files': '文件浏览',
 } as const
 
@@ -15,7 +14,6 @@ export const en: Record<MobileNavKey, string> = {
   'open': 'Open directory',
   'close': 'Close directory',
   'backdrop': 'Click to close directory',
-  'sessionLog': 'Session log',
   'files': 'Files',
 }
 
@@ -24,7 +22,6 @@ export const ja: Record<MobileNavKey, string> = {
   'open': 'ディレクトリを開く',
   'close': 'ディレクトリを閉じる',
   'backdrop': 'クリックでディレクトリを閉じる',
-  'sessionLog': 'セッションログをエクスポート',
   'files': 'ファイル',
 }
 

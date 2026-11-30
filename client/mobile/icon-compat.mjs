@@ -27,12 +27,6 @@ export const MOBILE_ICON_CANDIDATES = {
     'IconPanelLeftOutline16',
     'IconPanelLeftOutline',
   ],
-  download: [
-    'IconDownloadOutlineRegular',
-    'IconDownloadOutlineMedium',
-    'IconDownloadOutline16',
-    'IconDownloadOutline',
-  ],
   folderOpen: [
     'IconFolderOpenOutlineRegular',
     'IconFolderOpenOutlineMedium',
@@ -45,7 +39,6 @@ export const MOBILE_ICON_CANDIDATES = {
 /** 解析不到图标时用的文字字形（保证按钮仍然可见、可点、可读）。 */
 export const MOBILE_ICON_FALLBACK = {
   panelLeft: '☰',
-  download: '⤓',
   folderOpen: '▤',
 }
 
@@ -77,9 +70,9 @@ export function pickIcon(registry, names) {
 }
 
 /**
- * 把宿主 primitives 命名空间解析成移动端要用的三个图标。
+ * 把宿主 primitives 命名空间解析成移动端要用的图标。
  * @param registry - 宿主 primitives 命名空间。
- * @returns `{ panelLeft, download, folderOpen }`，缺的为 null（不是 undefined）。
+ * @returns `{ panelLeft, folderOpen }`，缺的为 null（不是 undefined）。
  */
 export function resolveMobileIcons(registry) {
   const resolved = {}

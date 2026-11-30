@@ -27,7 +27,6 @@ const icon = (tag) => function IconStub() {
 /** 旧一代 DSH（≤ 0.1.6-alpha.x）：导出带 16 尺寸后缀。 */
 const legacyRegistry = {
   IconPanelLeftOutline16: icon('legacy-panel'),
-  IconDownloadOutline16: icon('legacy-download'),
   IconFolderOpenOutline16: icon('legacy-folder'),
 }
 
@@ -35,21 +34,18 @@ const legacyRegistry = {
 const modernRegistry = {
   IconPanelLeftOutlineRegular: icon('modern-panel'),
   IconPanelLeftOutlineMedium: icon('modern-panel-medium'),
-  IconDownloadOutlineRegular: icon('modern-download'),
   IconFolderOpenOutlineRegular: icon('modern-folder'),
 }
 
 test('旧一代命名（...16）仍能解析出来 —— 不破坏旧 DSH', () => {
   const resolved = resolveMobileIcons(legacyRegistry)
   assert.equal(resolved.panelLeft, legacyRegistry.IconPanelLeftOutline16)
-  assert.equal(resolved.download, legacyRegistry.IconDownloadOutline16)
   assert.equal(resolved.folderOpen, legacyRegistry.IconFolderOpenOutline16)
 })
 
 test('新一代命名（...Regular）能解析出来 —— 修好 0.1.7-rc 之后的 DSH', () => {
   const resolved = resolveMobileIcons(modernRegistry)
   assert.equal(resolved.panelLeft, modernRegistry.IconPanelLeftOutlineRegular)
-  assert.equal(resolved.download, modernRegistry.IconDownloadOutlineRegular)
   assert.equal(resolved.folderOpen, modernRegistry.IconFolderOpenOutlineRegular)
 })
 
