@@ -1761,3 +1761,89 @@ test('原生 iOS 登录入口不可用时退回公网访问密码登录（上游
     await new Promise((r) => up.close(r));
   }
 });
+
+test('PIN 登录后由代理补启动 token：不会落到官方的二次登录页', async () => {
+  // 插件自己的 PIN 页只管「能不能进这个代理」；进来之后 DSH 还需要它自己的启动
+  // token。两者是不同的凭据，所以登录成功后跳 `/?dsh-pocket-auth=1` 强制重做一次
+  // 握手，由代理补 token、上游 303 下发 dsh-auth cookie —— 用户只输一次密码。
+  const http = await import('node:http');
+  const TOK = 'launch-token-pin-flow';
+  const PIN = 'test123456';
+  const GOOD_COOKIE = 'dsh-auth-dev=v1.signed-by-this-process';
+  const seen = [];
+  const upstream = http.createServer((req, res) => {
+    seen.push(req.url ?? '/');
+    const u = new URL(req.url ?? '/', 'http://x');
+    const cookie = String(req.headers.cookie ?? '');
+    if (u.pathname === '/' && u.searchParams.get('token') === TOK) {
+      res.writeHead(303, { location: './', 'set-cookie': `${GOOD_COOKIE}; Path=/; HttpOnly; SameSite=Strict` });
+      res.end();
+      return;
+    }
+    if (u.pathname === '/' && cookie.includes(GOOD_COOKIE)) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<html><body>index</body></html>');
+      return;
+    }
+    res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('dsh web authentication required; reopen the URL printed by dsh web.\n');
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const proxy = await createPocketProxy({
+    port: 0, host: '127.0.0.1', upstream: { host: '127.0.0.1', port: upstream.address().port },
+    injectHtml: '', launchToken: () => TOK,
+    auth: { getToken: () => PIN, isProtected: () => true, sessionKey: 'pin-flow' },
+  });
+  const post = (token) => new Promise((resolve, reject) => {
+    const body = new URLSearchParams({ token }).toString();
+    const req = httpRequest({
+      host: '127.0.0.1',
+      port: proxy.port,
+      path: '/pocket-login',
+      method: 'POST',
+      headers: {
+        Host: 'abc.trycloudflare.com',
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Content-Length': Buffer.byteLength(body),
+      },
+    }, (res) => {
+      res.resume();
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+  try {
+    // 1. 未登录：插件自己的 PIN 页，完全不打扰上游
+    const gate = await requestWithHost(proxy.port, '/', 'abc.trycloudflare.com');
+    assert.equal(gate.status, 200, '未登录先给 PIN 页');
+    assert.match(gate.body, /\/pocket-login/, 'PIN 页提交到插件的登录端点');
+    assert.equal(seen.length, 0, '未登录时一个上游请求都不发');
+
+    // 2. 提交 PIN：302 回带强制标记的首页，并种插件自己的 cookie
+    const login = await post(PIN);
+    assert.equal(login.status, 302, '密码正确 302 回首页');
+    assert.equal(login.headers.location, '/?dsh-pocket-auth=1', '登录后强制重做一次握手');
+    const pinCookie = String((login.headers['set-cookie'] ?? []).join(';')).split(';')[0];
+    assert.match(pinCookie, /^dsh_pocket_token=/, '种插件的会话 cookie');
+
+    // 3. 跟着跳转：代理补启动 token → 上游 303 → 过渡页（不是官方 401 登录页）
+    const handoff = await requestWithHost(proxy.port, '/?dsh-pocket-auth=1', 'abc.trycloudflare.com', { cookie: pinCookie });
+    assert.equal(handoff.status, 200, '给过渡页，而不是官方登录页');
+    assert.equal(handoff.headers['x-dsh-pocket-handshake'], 'transition', '走 303→过渡页那条路');
+    assert.ok(String(handoff.headers['set-cookie'] ?? '').includes('dsh-auth-'), '顺带下发官方会话 cookie');
+    assert.ok(handoff.body.includes('http-equiv="refresh"'), '过渡页随后跳回根路径');
+    const upstreamPath = seen[seen.length - 1];
+    assert.ok(upstreamPath.includes('dsh-pocket-auth=1'), '强制标记被带到上游');
+    assert.ok(upstreamPath.includes(`token=${TOK}`), '代理确实补了启动 token');
+
+    // 4. 浏览器带着官方 cookie 再来：直接首页，不再有任何登录
+    const index = await requestWithHost(proxy.port, '/', 'abc.trycloudflare.com', { cookie: pinCookie + '; ' + GOOD_COOKIE.split(';')[0] });
+    assert.equal(index.status, 200, '带 cookie 直接拿到首页');
+    assert.match(index.body, /index/, '首页内容正确');
+    assert.ok(!seen[seen.length - 1].includes('token='), '已认证时不再补 token（防循环）');
+  } finally {
+    await proxy.close();
+    await new Promise((r) => upstream.close(r));
+  }
+});
