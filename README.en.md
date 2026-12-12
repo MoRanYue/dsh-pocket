@@ -128,6 +128,7 @@ Note: in named-tunnel mode the public PIN is **not auto-rotated** (the address i
 - **Public detection is fail-closed** (issue #66): everything except loopback and private LAN addresses is treated as **public and PIN-gated** — including any self-hosted tunnel / reverse proxy pointing at the local port with its own hostname. There is no "change the domain to bypass the PIN" hole.
 - LAN mode exposes nothing publicly; only devices on the same network can reach it.
 - Built for personal use; the public PIN lives in `$DSH_HOME/dsh-pocket/token` (re-rolled per tunnel start unless customized), the LAN PIN in `$DSH_HOME/dsh-pocket/token-lan` (refreshed manually in Settings), and switches/custom flags in `$DSH_HOME/dsh-pocket/settings.json`.
+- **The two logins never overwrite each other**: official Remote sessions use the `dsh-auth-<authority>` cookie (bound to protocol, Host and expiry), while this plugin's LAN/public PIN uses its own `dsh_pocket_token` cookie (sha256 of "PIN + session key"). Refreshing or customizing the PIN in Settings only invalidates the plugin cookie and never kicks the official Remote session; signing out on the official side does not affect the plugin PIN either.
 
 ## 💻 DSH Desktop
 
