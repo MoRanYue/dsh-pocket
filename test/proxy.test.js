@@ -396,7 +396,7 @@ test('会话指纹已移除（2.10.0）：页面与登录页不再注入指纹/a
   }
 });
 
-test('压缩 HTML（gzip）不注入 polyfill——防止损坏压缩流', async () => {
+test('上游已 gzip 的 HTML：先解压再注入，按未压缩回给浏览器', async () => {
   const zlib = await import('node:zlib');
   const http = await import('node:http');
   const up = createServer((req, res) => {
@@ -416,10 +416,42 @@ test('压缩 HTML（gzip）不注入 polyfill——防止损坏压缩流', async
       req.on('error', reject);
       req.end();
     });
-    assert.equal(raw.headers['content-encoding'], 'gzip', '压缩头原样透传');
-    assert.ok(raw.body[0] === 0x1f && raw.body[1] === 0x8b, '原始字节仍是 gzip（未做文本注入）');
-    assert.ok(!raw.body.toString('utf8').includes('randomUUID'), '压缩流未被注入破坏');
-    assert.ok(zlib.gunzipSync(raw.body).toString('utf8').includes('compressed-page'), '解压后内容完整');
+    assert.equal(raw.headers['content-encoding'], undefined, '解压后不再声明编码');
+    assert.equal(Number(raw.headers['content-length']), raw.body.length, 'content-length 与注入后的字节数一致');
+    const html = raw.body.toString('utf8');
+    assert.ok(html.includes('compressed-page'), '原文完整');
+    assert.ok(html.includes('data-dsh-pocket-polyfill="1"'), 'DSH 自开 gzip 时 polyfill 仍注入');
+    assert.ok(html.indexOf('data-dsh-pocket-polyfill="1"') < html.indexOf('<body>'), '注入落在 head 内');
+    assert.equal(raw.headers['cache-control'], 'no-store', '注入后的文档禁缓存');
+  } finally {
+    await proxy.close();
+    await new Promise((r) => up.close(r));
+  }
+});
+
+test('上游已 br 压缩的 HTML 同样解压注入', async () => {
+  const zlib = await import('node:zlib');
+  const http = await import('node:http');
+  const up = createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-encoding': 'br' });
+    res.end(zlib.brotliCompressSync('<!doctype html><head></head><body>brotli-page</body>'));
+  });
+  await new Promise((r) => up.listen(0, '127.0.0.1', r));
+  const proxy = await createPocketProxy({ port: 0, host: '127.0.0.1', upstream: { host: '127.0.0.1', port: up.address().port } });
+  try {
+    const raw = await new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port: proxy.port, path: '/', headers: { accept: 'text/html' } }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ headers: res.headers, body: Buffer.concat(chunks) }));
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(raw.headers['content-encoding'], undefined);
+    const html = raw.body.toString('utf8');
+    assert.ok(html.includes('brotli-page'));
+    assert.ok(html.includes('data-dsh-pocket-polyfill="1"'));
   } finally {
     await proxy.close();
     await new Promise((r) => up.close(r));
