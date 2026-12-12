@@ -210,15 +210,15 @@ function isOverlayTap(target) {
 var icons2 = resolveMobileIcons(primitives2);
 var MOBILE_QUERY = "(max-width: 767px)";
 var OFFICIAL_DRAWER_ATTR = "data-sidebar-drawer";
-function useMobile() {
-  const [mobile, setMobile] = (0, import_react.useState)(() => window.matchMedia(MOBILE_QUERY).matches);
+function useOwnMediaQuery(query) {
+  const [matches, setMatches] = (0, import_react.useState)(() => window.matchMedia(query).matches);
   (0, import_react.useEffect)(() => {
-    const query = window.matchMedia(MOBILE_QUERY);
-    const onChange = (event) => setMobile(event.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
-  return mobile;
+    const list = window.matchMedia(query);
+    const onChange = (event) => setMatches(event.matches);
+    list.addEventListener("change", onChange);
+    return () => list.removeEventListener("change", onChange);
+  }, [query]);
+  return matches;
 }
 function findFrame() {
   return document.querySelector("[data-shell-overlay]")?.parentElement ?? null;
@@ -229,8 +229,7 @@ function hasBlockingModal() {
   }
   return false;
 }
-function MobileNavOverlay({ toggleSidebar, t }) {
-  const mobile = useMobile();
+function OverlayBody({ toggleSidebar, t, mobile }) {
   const [open, setOpen] = (0, import_react.useState)(false);
   const [fabVisible, setFabVisible] = (0, import_react.useState)(false);
   const [officialDrawer, setOfficialDrawer] = (0, import_react.useState)(false);
@@ -411,6 +410,18 @@ function MobileNavOverlay({ toggleSidebar, t }) {
     },
     /* @__PURE__ */ React.createElement(MobileIcon, { icon: icons2.panelLeft, name: "panelLeft", size: 18 })
   ));
+}
+function ResponsiveOverlay(props) {
+  const mobile = props.useMediaQuery(MOBILE_QUERY);
+  return /* @__PURE__ */ React.createElement(OverlayBody, { ...props, mobile });
+}
+function LegacyOverlay(props) {
+  const mobile = useOwnMediaQuery(MOBILE_QUERY);
+  return /* @__PURE__ */ React.createElement(OverlayBody, { ...props, mobile });
+}
+function MobileNavOverlay(props) {
+  const responsive = props;
+  return typeof responsive.useMediaQuery === "function" ? /* @__PURE__ */ React.createElement(ResponsiveOverlay, { ...props }) : /* @__PURE__ */ React.createElement(LegacyOverlay, { ...props });
 }
 
 // client/mobile/MobileDrawerFooter.tsx

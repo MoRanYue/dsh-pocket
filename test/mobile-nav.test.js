@@ -343,6 +343,33 @@ test('打包产物里带上抽屉规则的关键字', () => {
   }
 });
 
+test('移动端断点优先用官方 uiResponsive，旧宿主才退回自订阅', () => {
+  const source = readFileSync(new URL('../client/mobile/MobileNavOverlay.tsx', import.meta.url), 'utf8');
+  const bundle = readFileSync(new URL('../client/client.js', import.meta.url), 'utf8');
+  // DSH >= 0.3.0 通过 uiResponsive 发布 useMediaQuery；插件不再自己实现一套订阅。
+  assert.ok(
+    /function ResponsiveOverlay\(props: MobileNavOverlayProps\) \{\s*const mobile = props\.useMediaQuery\(MOBILE_QUERY\)/.test(source),
+    'ResponsiveOverlay 必须直接用官方 useMediaQuery 标准属性',
+  );
+  assert.ok(
+    /function LegacyOverlay\(props: MobileNavOverlayProps\) \{\s*const mobile = useOwnMediaQuery\(MOBILE_QUERY\)/.test(source),
+    '旧宿主（无 uiResponsive）要退回本地 matchMedia 订阅',
+  );
+  assert.ok(
+    /typeof responsive\.useMediaQuery === 'function'/.test(source),
+    '入口按属性是否存在决定用哪条路径，不能硬注入 uiResponsive（会让旧宿主永远不启动）',
+  );
+  // 裸 matchMedia 只允许出现在 fallback 钩子里
+  const matches = source.match(/window\.matchMedia\(/g) ?? [];
+  assert.equal(matches.length, 2, 'window.matchMedia 只应出现在 useOwnMediaQuery 内');
+  const hookStart = source.indexOf('function useOwnMediaQuery(');
+  const hookEnd = source.indexOf('\n}', hookStart);
+  for (const hit of source.matchAll(/window\.matchMedia\(/g)) {
+    assert.ok(hit.index > hookStart && hit.index < hookEnd, 'matchMedia 不得出现在 fallback 钩子之外');
+  }
+  assert.ok(bundle.includes('useMediaQuery'), '打包产物要带上官方标准属性名 —— 先跑 npm run build:client');
+});
+
 test('右边栏交还官方：插件不再切换 header corner 入口', () => {
   const css = readFileSync(new URL('../client/mobile/mobile.css.ts', import.meta.url), 'utf8');
   const apply = readFileSync(new URL('../client/mobile/mobile-apply.tsx', import.meta.url), 'utf8');

@@ -31,16 +31,20 @@ const MOBILE_QUERY = '(max-width: 767px)'
  */
 const OFFICIAL_DRAWER_ATTR = 'data-sidebar-drawer'
 
-/** Live matchMedia hook for the narrow breakpoint. */
-function useMobile(): boolean {
-  const [mobile, setMobile] = useState(() => window.matchMedia(MOBILE_QUERY).matches)
+/**
+ * Fallback narrow-breakpoint subscription for hosts that do not publish
+ * `uiResponsive` (DSH < 0.3.0). DSH 0.3.0 and later deliver the official
+ * `useMediaQuery` standard prop instead, so this hook only runs there.
+ */
+function useOwnMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
   useEffect(() => {
-    const query = window.matchMedia(MOBILE_QUERY)
-    const onChange = (event: MediaQueryListEvent) => setMobile(event.matches)
-    query.addEventListener('change', onChange)
-    return () => query.removeEventListener('change', onChange)
-  }, [])
-  return mobile
+    const list = window.matchMedia(query)
+    const onChange = (event: MediaQueryListEvent) => setMatches(event.matches)
+    list.addEventListener('change', onChange)
+    return () => list.removeEventListener('change', onChange)
+  }, [query])
+  return matches
 }
 
 /** The AppFrame element: direct parent of the shell overlay layer. */
@@ -71,14 +75,19 @@ function hasBlockingModal(): boolean {
   return false
 }
 
+/** Runtime props of the overlay body: entry props plus the resolved viewport answer. */
+interface OverlayBodyProps extends MobileNavOverlayProps {
+  /** Whether the viewport is below the shell's drawer breakpoint (767px). */
+  mobile: boolean
+}
+
 /**
  * Mobile shell overlay: owns the `data-mobile-nav` marker on the AppFrame
  * element (the CSS restructure keys off it), mirrors the frame's collapsed
  * state into React state, and renders the dimmed backdrop plus a floating
  * directory button for the hero/blank phases that have no session header.
  */
-export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
-  const mobile = useMobile()
+function OverlayBody({ toggleSidebar, t, mobile }: OverlayBodyProps) {
   const [open, setOpen] = useState(false)
   const [fabVisible, setFabVisible] = useState(false)
   // The shell runs its own drawer: hand the drawer over to it (see attr doc).
@@ -338,4 +347,38 @@ export function MobileNavOverlay({ toggleSidebar, t }: MobileNavOverlayProps) {
       )}
     </>
   )
+}
+
+/** uiResponsive is published from DSH 0.3.0 on; older hosts carry no such prop. */
+type MaybeResponsiveProps =
+  Omit<MobileNavOverlayProps, 'useMediaQuery'>
+  & { useMediaQuery?: (query: string) => boolean }
+
+/** Narrow-screen answer from the official `uiResponsive` standard prop (DSH >= 0.3.0). */
+function ResponsiveOverlay(props: MobileNavOverlayProps) {
+  const mobile = props.useMediaQuery(MOBILE_QUERY)
+  return <OverlayBody {...props} mobile={mobile} />
+}
+
+/** Fallback for hosts that publish no `useMediaQuery`: subscribe to matchMedia ourselves. */
+function LegacyOverlay(props: MobileNavOverlayProps) {
+  const mobile = useOwnMediaQuery(MOBILE_QUERY)
+  return <OverlayBody {...props} mobile={mobile} />
+}
+
+/**
+ * Shell overlay entry.
+ *
+ * DSH >= 0.3.0 publishes `useMediaQuery` to every slot component through the
+ * `uiResponsive` service, so the plugin prefers that answer over keeping its own
+ * `matchMedia` subscription. The fork also runs on older hosts, so the service
+ * cannot be a hard Cordis injection: when the prop is absent the overlay falls
+ * back to `useOwnMediaQuery`. Hook calls stay inside the two child components,
+ * so neither branch violates the rules of hooks.
+ */
+export function MobileNavOverlay(props: MobileNavOverlayProps) {
+  const responsive = props as MaybeResponsiveProps
+  return typeof responsive.useMediaQuery === 'function'
+    ? <ResponsiveOverlay {...props} />
+    : <LegacyOverlay {...props} />
 }
