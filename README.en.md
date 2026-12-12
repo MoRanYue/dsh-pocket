@@ -97,6 +97,8 @@ Settings → **Phone access** → scan the "📶 LAN" QR code → enter the **LA
 > After logging in once, the phone **won't ask again**: as long as the computer's dsh web keeps running, reopening the phone needs no PIN (**a dsh web restart/update asks for it once more**).
 >
 > Advanced option: auto-detection may not pick a reachable address for Tailscale/VPN setups. You can select a detected IP from the "LAN address" dropdown; normally no change is needed.
+>
+> You can also skip this proxy and bind `dsh web` to the LAN interface directly: `dsh web --host 10.0.0.7` (wildcard addresses are rejected). Phones then reach `dsh web` itself and must use the **tokenized URL** printed or opened at startup — there is no QR code, no access PIN and no tunnel. Keep the proxy when you want a scannable link, a PIN instead of the startup token, or public access.
 
 ### Public (from anywhere)
 
