@@ -367,6 +367,8 @@ function PocketSettingsTab({ rpcCall, t }) {
                     customBtn('lan'),
                     status?.lanPinCustom ? h('span', { style: { fontSize: 11, color: 'var(--dsw-alias-state-warn-primary,#b45309)' } }, t('pinCustomHint')) : null,
                   ))),
+            // 设备列表与异地退登是官方「远程连接」的职责，这里只说明边界，不重复实现。
+            h('div', { style: { ...styles.muted, marginTop: 4 } }, t('lanDeviceHint')),
             // 高级：手动选地址（默认收起）
             row(t('advAddress'),
               h('button', { style: { border: 'none', background: 'none', font: 'inherit', cursor: 'pointer', fontSize: 12, color: 'var(--dsw-alias-label-tertiary,#8b93a1)', padding: 0 }, onClick: () => setAdvOpen((v) => !v) },
