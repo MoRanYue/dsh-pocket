@@ -1,4 +1,8 @@
-import { test } from 'node:test';
+// #238：WS 心跳必须是纯被动的——不向透传 socket 写任何字节。
+// 旧实现直接在透传字节流里写 `0x89 0x00`（Ping）；大帧被 TCP 切成多段时，
+// 这 2 个字节会落进未传完的帧载荷，浏览器报 1007（Could not decode a text
+// frame as UTF-8）并周期性重连。这里用假 socket + mock 定时器直接断言「零写入」。
+import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 
@@ -6,15 +10,17 @@ import { attachWebSocketHeartbeat } from '../lib/proxy.mjs';
 
 /** 假 socket：记录写出的 Ping，destroy 时按真实行为发 close。 */
 class FakeSocket extends EventEmitter {
-  constructor() {
-    super();
-    this.destroyed = false;
-    this.writes = 0;
-  }
+  destroyed = false;
+  writes = 0;
+  keepAlive = null;
 
   write() {
     this.writes += 1;
     return true;
+  }
+
+  setKeepAlive(enable, delayMs) {
+    this.keepAlive = { enable, delayMs };
   }
 
   destroy() {
@@ -24,49 +30,54 @@ class FakeSocket extends EventEmitter {
   }
 }
 
-test('WS 心跳（issue #221）：默认容忍 8 个静默周期（4 分钟），先 Ping 再计数', (t) => {
-  t.mock.timers.enable({ apis: ['setInterval'] });
-  const socket = new FakeSocket();
-  attachWebSocketHeartbeat(socket);
-  for (let i = 1; i <= 7; i += 1) {
-    t.mock.timers.tick(30_000);
-    assert.equal(socket.destroyed, false, `第 ${i} 个静默周期仍保留连接`);
+test('不向透传 socket 写任何字节（#238：大帧中途注入 Ping 会损坏帧）', (t) => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  t.after(() => mock.timers.reset());
+  const sock = new FakeSocket();
+  attachWebSocketHeartbeat(sock, { intervalMs: 1000 });
+  for (let i = 0; i < 40; i++) {
+    mock.timers.tick(1000);
+    sock.emit('data', Buffer.from([0x8a, 0x00])); // 浏览器自动回的 Pong（入站活性）
   }
-  assert.equal(socket.writes, 7, '每个周期都发过 Ping');
-  // 旧默认 2 个周期（60s）会把「手机切会话/切前后台」的正常空闲当成死链
-  t.mock.timers.tick(30_000);
-  assert.equal(socket.destroyed, true, '第 8 个静默周期才断开，交给客户端重连');
-  assert.equal(socket.writes, 8, '断开前那一轮也先发了 Ping');
+  assert.equal(sock.writes, 0, '代理不得向透传字节流写任何帧');
+  assert.equal(sock.destroyed, false, '有入站流量的连接不得被判成死链');
 });
 
-test('WS 心跳：收到任何入站字节就归零，空闲但有心跳的连接不会被误杀', (t) => {
-  t.mock.timers.enable({ apis: ['setInterval'] });
-  const socket = new FakeSocket();
-  attachWebSocketHeartbeat(socket, { intervalMs: 1000, missLimit: 3 });
-  for (let i = 0; i < 10; i += 1) {
-    t.mock.timers.tick(1000);
-    socket.emit('data', Buffer.from([0x8a, 0x00])); // Pong
+test('TCP keepalive 兜底开启（不依赖应用层写帧）', () => {
+  const sock = new FakeSocket();
+  attachWebSocketHeartbeat(sock, { intervalMs: 60_000 });
+  assert.deepEqual(sock.keepAlive, { enable: true, delayMs: 30_000 });
+});
+
+test('默认连续 8 个静默周期才销毁（4 分钟，不误杀正常空闲）', (t) => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  t.after(() => mock.timers.reset());
+  const sock = new FakeSocket();
+  attachWebSocketHeartbeat(sock, { intervalMs: 1000 });
+  for (let i = 0; i < 7; i++) {
+    mock.timers.tick(1000);
+    assert.equal(sock.destroyed, false, `第 ${i + 1} 个静默周期仍应保活`);
   }
-  assert.equal(socket.destroyed, false, '每轮都有 Pong → 永不判死');
-  assert.equal(socket.writes, 10, 'Ping 照常发送');
+  mock.timers.tick(1000);
+  assert.equal(sock.destroyed, true, '第 8 个静默周期才销毁');
+  assert.equal(sock.writes, 0, '销毁前也没有写过任何字节');
 });
 
-test('WS 心跳：missLimit<=0 只保活、永不主动断链', (t) => {
-  t.mock.timers.enable({ apis: ['setInterval'] });
-  const socket = new FakeSocket();
-  attachWebSocketHeartbeat(socket, { intervalMs: 100, missLimit: 0 });
-  t.mock.timers.tick(100 * 50);
-  assert.equal(socket.destroyed, false, '长空闲场景也不断链');
-  assert.equal(socket.writes, 50, '每个周期仍在 Ping 保活');
+test('missLimit <= 0 只观测、永不主动断链', (t) => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  t.after(() => mock.timers.reset());
+  const sock = new FakeSocket();
+  attachWebSocketHeartbeat(sock, { intervalMs: 1000, missLimit: 0 });
+  for (let i = 0; i < 100; i++) mock.timers.tick(1000);
+  assert.equal(sock.destroyed, false, '逃生阀生效，不主动断');
 });
 
-test('WS 心跳：连接关闭后停止定时器，不再空转', (t) => {
-  t.mock.timers.enable({ apis: ['setInterval'] });
-  const socket = new FakeSocket();
-  attachWebSocketHeartbeat(socket, { intervalMs: 100 });
-  t.mock.timers.tick(100);
-  assert.equal(socket.writes, 1);
-  socket.emit('close');
-  t.mock.timers.tick(100 * 20);
-  assert.equal(socket.writes, 1, '关闭后不再 Ping');
+test('close 后清理定时器（不再销毁，无定时器泄漏）', (t) => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  t.after(() => mock.timers.reset());
+  const sock = new FakeSocket();
+  attachWebSocketHeartbeat(sock, { intervalMs: 1000 });
+  sock.emit('close');
+  for (let i = 0; i < 20; i++) mock.timers.tick(1000);
+  assert.equal(sock.destroyed, false, 'close 之后定时器已清理');
 });
