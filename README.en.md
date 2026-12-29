@@ -71,7 +71,7 @@ What it looks like — the phone shows the exact same UI as your computer, live:
   <img src="docs/entry.jpg" alt="Phone access entry" width="70%">
 </p>
 
-**Prerequisite**: [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) installed. If your terminal says `dsh: command not found`, install it first:
+**Prerequisite**: [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.4.1-alpha.1 or a newer 0.4.x release installed (the plugin declares its supported range in `engines.dsh`). If your terminal says `dsh: command not found`, install it first:
 
 ```sh
 npm install -g @deepseek-ai/dsh     # global install; verify: dsh --version

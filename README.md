@@ -71,7 +71,7 @@ DSH Pocket 就是干这个的：**装上它，手机扫个码，就能实时看�
   <img src="docs/entry.jpg" alt="手机访问入口" width="70%">
 </p>
 
-**前提**：电脑上已装好 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)。如果终端提示 `dsh: command not found`（找不到 dsh 命令），先安装：
+**前提**：电脑上已装好 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 0.4.1-alpha.1 或更新的 0.4.x 版本（插件通过 `engines.dsh` 声明支持范围）。如果终端提示 `dsh: command not found`（找不到 dsh 命令），先安装：
 
 ```sh
 npm install -g @deepseek-ai/dsh     # 全局安装；验证：dsh --version
