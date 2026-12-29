@@ -1,13 +1,8 @@
-﻿// 回归测试：dsh v0.1.5-alpha.1+ 直接挂 webServer 路径
+// 回归测试：直接挂 webServer 路径
 //
-// 背景：dsh v0.1.5-alpha.1 把 client-connection 的 inject 从 ['webServer','credentials']
-// 收缩为 ['credentials']，rpc.handle 内部访问 owner.webServer 必抛
-// "cannot get property \"webServer\" without inject"。dsh-pocket 改为直接挂到
-// 自己 inject 的 webServer 上，绕开该访问路径。
-//
-// 本测试用最小 fake webServer + fake connection.requestRejection，验证：
+// 本测试用最小 fake webServer，验证：
 //   - 直接 mount 不经过 rpc.handle（rpc.handle 被设为抛错以证伪）；
-//   - 认证门（401/403/放行）逐分支生效；
+//   - loopback Host/Origin 栅栏（403/放行）逐分支生效；
 //   - client-request/server-response 信封往返；
 //   - 各错误分支（404/415/400/bad-request/method-mismatch/500）；
 //   - disposer 卸载路由。
@@ -79,14 +74,13 @@ function postJson(port, path, body, { host = '127.0.0.1', origin, contentType = 
 }
 
 /** 装配一个跑在 fake webServer 上的 dsh-pocket RPC，返回 { port, stop, ctx, installDispose }。 */
-async function setup({ requestRejection, opts = {}, connection } = {}) {
+async function setup({ opts = {}, connection } = {}) {
   const webServer = fakeWebServer();
   // 故意把 rpc.handle 设成抛错：若走回退路径就直接失败，证明走的是直接 mount 路径。
   const ctx = {
     webServer,
     connection: connection ?? {
       rpc: { handle: () => { throw new Error('test: must not call rpc.handle when webServer is available'); } },
-      requestRejection,
     },
   };
   const installDispose = installPocketRpc(ctx, {
@@ -111,55 +105,8 @@ test('直接挂 webServer：不走 rpc.handle（rpc.handle 抛错也照常 mount
   } finally { await env.stop(); }
 });
 
-test('认证门：requestRejection 返回 401 → 401 unauthorized', async () => {
-  const env = await setup({ requestRejection: () => 401 });
-  try {
-    const res = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.status}`, { rpcId: 'r2', method: POCKET_ENDPOINTS.status, payload: {} });
-    assert.equal(res.status, 401);
-    assert.equal(res.body, 'unauthorized');
-  } finally { await env.stop(); }
-});
-
-test('认证门：requestRejection 返回 403 → 403 forbidden', async () => {
-  const env = await setup({ requestRejection: () => 403 });
-  try {
-    const res = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.status}`, { rpcId: 'r3', method: POCKET_ENDPOINTS.status, payload: {} });
-    assert.equal(res.status, 403);
-    assert.equal(res.body, 'forbidden');
-  } finally { await env.stop(); }
-});
-
-test('issue #117：requestRejection 必须以方法形式调用（保留 this），否则任何请求都被兜成 403', async () => {
-  // 与 dsh 的 HostConnectionService.requestRejection 同构：**类方法**，内部依赖 this。
-  // 旧实现把方法抽成裸函数再调用（const fn = ctx.connection.requestRejection; fn(req)）
-  // → this 丢失 → TypeError → 被 catch 兜底成 403，于是本机/带 cookie 的浏览器/移动端
-  // 所有请求全被判 forbidden，设置页 status RPC 全挂（用户症状：「代理未就绪…」）。
-  class FakeConnection {
-    constructor() { this.trustedHosts = ['127.0.0.1']; }
-    // 未绑定 this 时 this.trustedHosts 读取即抛 TypeError
-    requestRejection() {
-      if (!Array.isArray(this.trustedHosts)) {
-        throw new TypeError("Cannot read properties of undefined (reading 'trustedHosts')");
-      }
-      return undefined; // 放行
-    }
-  }
-  const conn = new FakeConnection();
-  // 故意设成抛错：证明走的是直接 mount 路径而非 rpc.handle 回退
-  conn.rpc = { handle: () => { throw new Error('test: must not call rpc.handle when webServer is available'); } };
-  const env = await setup({ connection: conn });
-  try {
-    const res = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.status}`, { rpcId: 'th1', method: POCKET_ENDPOINTS.status, payload: {} });
-    // 旧实现（this 丢失 → catch → 403 forbidden）在此断言失败
-    assert.equal(res.status, 200, `期望放行 200，实际 ${res.status} ${res.body}`);
-    const body = JSON.parse(res.body);
-    assert.equal(body.result.ok, true);
-    assert.equal(body.result.value.dshPort, 3080);
-  } finally { await env.stop(); }
-});
-
-test('认证门：无 requestRejection 且 Host 非 loopback → 403', async () => {
-  const env = await setup({ requestRejection: undefined });
+test('认证门：Host 非 loopback → 403', async () => {
+  const env = await setup();
   try {
     const res = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.status}`, { rpcId: 'r4', method: POCKET_ENDPOINTS.status, payload: {} }, { host: 'evil.example.com' });
     assert.equal(res.status, 403);
@@ -167,11 +114,29 @@ test('认证门：无 requestRejection 且 Host 非 loopback → 403', async () 
   } finally { await env.stop(); }
 });
 
-test('认证门：无 requestRejection 且 sec-fetch-site=cross-site → 403', async () => {
-  const env = await setup({ requestRejection: undefined });
+test('认证门：sec-fetch-site=cross-site → 403', async () => {
+  const env = await setup();
   try {
     const res = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.status}`, { rpcId: 'r5', method: POCKET_ENDPOINTS.status, payload: {} }, { secFetchSite: 'cross-site' });
     assert.equal(res.status, 403);
+  } finally { await env.stop(); }
+});
+
+test('认证门：Origin 与 Host 不匹配 → 403', async () => {
+  const env = await setup();
+  try {
+    const res = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.status}`, { rpcId: 'r6a', method: POCKET_ENDPOINTS.status, payload: {} }, { origin: 'http://evil.example.com' });
+    assert.equal(res.status, 403);
+    assert.equal(res.body, 'forbidden');
+  } finally { await env.stop(); }
+});
+
+test('认证门：Origin 与 Host 匹配且非 cross-site → 200', async () => {
+  const env = await setup();
+  try {
+    const res = await postJson(env.port, `${POCKET_RPC_CHANNEL}/${POCKET_ENDPOINTS.status}`, { rpcId: 'r6b', method: POCKET_ENDPOINTS.status, payload: {} }, { origin: 'http://127.0.0.1', secFetchSite: 'same-origin' });
+    assert.equal(res.status, 200);
+    assert.equal(JSON.parse(res.body).result.ok, true);
   } finally { await env.stop(); }
 });
 
@@ -261,7 +226,6 @@ test('handler 抛错 → 200 + bad-request（业务层 try-catch 归一化）', 
   // 成 bad-request（200 + server-response），而不是 500。500 只在 fetch handler 自己
   // 外层 try 失败时触发——业务层已 catch，所以生产路径基本不会到 500。
   const env = await setup({
-    requestRejection: undefined,
     opts: {
       service: {
         status: async () => { throw new Error('boom'); },
@@ -309,19 +273,18 @@ test('disposer：调用后路由从 webServer 移除，再请求 → 404', async
   } finally { await env.stop(); }
 });
 
-test('无 webServer 时回退 rpc.handle（旧版 dsh 兼容路径）', async () => {
+test('无 webServer 时回退 rpc.handle（只传 channel 与 handler）', async () => {
   let handler = null;
   const ctx = {
     connection: {
       rpc: {
-        handle: (channel, fn, opts) => {
+        handle: (channel, fn, ...rest) => {
           assert.equal(channel, POCKET_RPC_CHANNEL);
-          assert.deepEqual(opts, { authority: 'loopback' });
+          assert.equal(rest.length, 0, '不再传第三参 authority');
           handler = fn;
           return () => { handler = null; };
         },
       },
-      // 不提供 requestRejection，但因为没有 webServer，根本走不到认证门
     },
     // 故意没有 webServer
   };

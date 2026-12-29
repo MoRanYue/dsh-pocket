@@ -10,9 +10,9 @@ import { isValidIpv4 } from '../lib/ip.mjs';
 
 function fakeCtxConnection() {
   let handler = null;
-  const handle = (channel, fn, opts) => {
+  const handle = (channel, fn, ...rest) => {
     assert.equal(channel, POCKET_RPC_CHANNEL);
-    assert.deepEqual(opts, { authority: 'loopback' });
+    assert.equal(rest.length, 0, 'rpc.handle 只接受 channel 与 handler');
     handler = fn;
     return () => { handler = null; };
   };
