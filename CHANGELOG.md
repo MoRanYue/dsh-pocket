@@ -1,3 +1,18 @@
+## [3.1.5](https://github.com/MoRanYue/dsh-pocket/compare/v3.1.4...v3.1.5) (2026-12-29)
+
+
+### Bug Fixes
+
+* [#242](https://github.com/MoRanYue/dsh-pocket/issues/242) 安全收口 + [#240](https://github.com/MoRanYue/dsh-pocket/issues/240)/[#243](https://github.com/MoRanYue/dsh-pocket/issues/243)/[#251](https://github.com/MoRanYue/dsh-pocket/issues/251)/[#254](https://github.com/MoRanYue/dsh-pocket/issues/254)/[#255](https://github.com/MoRanYue/dsh-pocket/issues/255) 修复 ([b4fe529](https://github.com/MoRanYue/dsh-pocket/commit/b4fe529186b28cd0e0042a50435e8420847f67c2)), closes [#242-1](https://github.com/MoRanYue/dsh-pocket/issues/242-1) [#242-3](https://github.com/MoRanYue/dsh-pocket/issues/242-3) [#242-4](https://github.com/MoRanYue/dsh-pocket/issues/242-4) [#242-5](https://github.com/MoRanYue/dsh-pocket/issues/242-5) [#242-2](https://github.com/MoRanYue/dsh-pocket/issues/242-2)
+* [#261](https://github.com/MoRanYue/dsh-pocket/issues/261) HTTPS 入口 cookie 加 Secure + [#265](https://github.com/MoRanYue/dsh-pocket/issues/265) 上游地址可配置 ([6f96af3](https://github.com/MoRanYue/dsh-pocket/commit/6f96af3bde9f293ffd411baf09764467d8a6d495))
+* **launch-token:** 按需向宿主请求 entry-url 取启动 token，按 authority 精确算会话 cookie 名 ([#241](https://github.com/MoRanYue/dsh-pocket/issues/241)) ([173b55b](https://github.com/MoRanYue/dsh-pocket/commit/173b55bd4db62c287b4be6c8b35ddeb34329af44)), closes [#185](https://github.com/MoRanYue/dsh-pocket/issues/185)
+* **mobile:** 软键盘 Enter 只换行改用上游 composer 实现 ([#244](https://github.com/MoRanYue/dsh-pocket/issues/244)) ([da8b75f](https://github.com/MoRanYue/dsh-pocket/commit/da8b75fbe58234954397e201545f72718dfe5dad))
+* **proxy:** WS 心跳改纯被动，不再向透传字节流注入 Ping 帧 ([#249](https://github.com/MoRanYue/dsh-pocket/issues/249)) ([efefe13](https://github.com/MoRanYue/dsh-pocket/commit/efefe135a85a3bb2afe26d4a985c1a29a9055fbf))
+* **proxy:** 上游已压缩的 HTML 先解压再注入（与 DSH 自带 gzip 共存） ([3bb13ea](https://github.com/MoRanYue/dsh-pocket/commit/3bb13eaa5e68c0b1bec04f0a745825b5a63c371a))
+* **proxy:** 失效的旧 token cookie 不再阻止 ?token= 补种新 cookie ([#263](https://github.com/MoRanYue/dsh-pocket/issues/263)) ([f537b40](https://github.com/MoRanYue/dsh-pocket/commit/f537b4069effb193137ec1decde0cdf5d25ea34f))
+* **proxy:** 改用 webserver/entry-url 取启动 token（DSH 0.3.0 兼容） ([b608d66](https://github.com/MoRanYue/dsh-pocket/commit/b608d666b8f094ac8ce041e235aad7cf490f562b)), closes [#77](https://github.com/MoRanYue/dsh-pocket/issues/77)
+* 全面评审收尾——hop-by-hop 崩溃、隧道卸载竞态、fail-closed 补全 ([1781c97](https://github.com/MoRanYue/dsh-pocket/commit/1781c973bd20f69491cabba62073fec737c9e0cf)), closes [#254](https://github.com/MoRanYue/dsh-pocket/issues/254) [#241](https://github.com/MoRanYue/dsh-pocket/issues/241) [105/#255](https://github.com/MoRanYue/dsh-pocket/issues/255)
+
 ## [3.1.4](https://github.com/MoRanYue/dsh-pocket/compare/v3.1.3...v3.1.4) (2026-11-30)
 
 
