@@ -449,14 +449,26 @@ function MobileDrawerFooter({ toggleSidebar, t }) {
 // client/mobile/add-workspace.ts
 var WS_LABELS = ["\u6DFB\u52A0\u5DE5\u4F5C\u533A", "\u6DFB\u52A0\u5DE5\u4F5C\u533A\u2026", "Add workspace", "Add workspace\u2026"];
 function startAddWorkspaceHider() {
+  const hidden = /* @__PURE__ */ new Map();
   const checkOne = (node) => {
     if (node.nodeType !== 1) return;
     const el = node;
     const txt = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim();
-    if (WS_LABELS.includes(txt)) {
+    if (WS_LABELS.includes(txt) && !el.hasAttribute("data-mobile-nav-hide")) {
+      hidden.set(el, el.style.display);
       el.style.display = "none";
       el.setAttribute("data-mobile-nav-hide", "add-workspace");
     }
+  };
+  const restoreAll = () => {
+    for (const [el, prev] of hidden) {
+      try {
+        el.style.display = prev;
+        el.removeAttribute("data-mobile-nav-hide");
+      } catch {
+      }
+    }
+    hidden.clear();
   };
   const sel = '[role="menuitem"],[role="option"],li,button,a';
   document.querySelectorAll(sel).forEach(checkOne);
@@ -470,7 +482,10 @@ function startAddWorkspaceHider() {
     }
   });
   observer.observe(document.body, { childList: true, subtree: true });
-  return () => observer.disconnect();
+  return () => {
+    observer.disconnect();
+    restoreAll();
+  };
 }
 
 // client/mobile/mobile.css.ts
@@ -1555,6 +1570,7 @@ function resolveLayout({ urlValue, stored, narrowMatch }) {
   const url = String(urlValue ?? "").trim();
   if (url === "desktop") return "desktop";
   if (url === "mobile") return "mobile";
+  if (url === "auto") return narrowMatch ? "mobile" : "desktop";
   if (stored === "desktop") return "desktop";
   if (stored === "mobile" && narrowMatch) return "mobile";
   return narrowMatch ? "mobile" : "desktop";
@@ -1581,7 +1597,15 @@ function mobileApply(ctx) {
   const narrowMQ = window.matchMedia("(max-width: 767px)");
   const stored = persistLayoutFromUrl(urlValue);
   const layout = resolveLayout({ urlValue, stored, narrowMatch: narrowMQ.matches });
+  const prevLayoutAttr = document.body?.getAttribute("data-dsh-pocket-layout") ?? null;
   document.body?.setAttribute("data-dsh-pocket-layout", layout);
+  ctx.effect(() => () => {
+    try {
+      if (prevLayoutAttr === null) document.body?.removeAttribute("data-dsh-pocket-layout");
+      else document.body?.setAttribute("data-dsh-pocket-layout", prevLayoutAttr);
+    } catch {
+    }
+  }, "dsh-mobile-nav: restore body layout marker on dispose");
   ctx.effect(
     () => installComposerEnterGuard(),
     "dsh-mobile-nav: touch keyboard Enter inserts a line break instead of sending"
@@ -2645,7 +2669,14 @@ function apply(ctx) {
       }, "dsh-pocket: restore connection.isLoopback on dispose");
     } catch {
       try {
+        const prev = pocketConn.isLoopback;
         pocketConn.isLoopback = true;
+        ctx.effect(() => () => {
+          try {
+            pocketConn.isLoopback = prev;
+          } catch {
+          }
+        }, "dsh-pocket: restore connection.isLoopback (assignment fallback)");
       } catch {
       }
     }
