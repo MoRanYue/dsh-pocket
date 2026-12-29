@@ -6,7 +6,7 @@ import { createServer, request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
 
-import { createPocketProxy, createHandshakeTracker } from '../lib/proxy.mjs';
+import { createPocketProxy, createHandshakeTracker, hasUsableAuthCookie, upstreamPathWithLaunchToken } from '../lib/proxy.mjs';
 
 /** 构造一个带掩码的 WS 文本帧（浏览器在握手后立即发的首帧，会进 upgrade 的 head）。 */
 function maskedTextFrame(text) {
@@ -1233,8 +1233,11 @@ test('upstreamPathWithLaunchToken（issue #77）：首屏根路径补 token，�
   assert.equal(upstreamPathWithLaunchToken('/', 'GET', undefined, TOK), `/?token=${TOK}`, '根路径补 token');
   assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'other=1', TOK), `/?token=${TOK}`, '无会话 cookie 也补');
   assert.equal(upstreamPathWithLaunchToken('/?x=1', 'GET', undefined, TOK), `/?x=1&token=${TOK}`, '保留原有 query');
-  // 已有会话 cookie → 不补（否则上游 303 会死循环）
-  assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-abc=xyz', TOK), '/', '有会话 cookie 不补');
+  // 尚未学到当前 cookie 名（knownAuthNames 默认 null）：无法区分新旧 cookie，
+  // 一律补一次 token（多一次 303 握手，学到名字后停止；issue #185 重启死锁修复）
+  assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-abc=xyz', TOK), `/?token=${TOK}`, '未学到名字时补 token（一次握手）');
+  // 学到名字后，当前有效 cookie 不再补（保留 #77 防 303 循环优化）
+  assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-abc=xyz', TOK, new Set(['dsh-auth-abc'])), '/', '学到名字且 cookie 匹配 → 不补');
   // 非根路径 / 非 GET → 不补
   assert.equal(upstreamPathWithLaunchToken('/api/events.mux', 'GET', undefined, TOK), '/api/events.mux', 'API 路径不补');
   assert.equal(upstreamPathWithLaunchToken('/', 'POST', undefined, TOK), '/', '非 GET 不补');
@@ -1251,12 +1254,12 @@ test('upstreamPathWithLaunchToken（issue #77）：首屏根路径补 token，�
     '旧名字不命中 → 补 token');
 });
 
-test('hasUsableAuthCookie（issue #185）：学到当前 cookie 名后按名比对，未学到时退回前缀判断', async () => {
+test('hasUsableAuthCookie（issue #185）：学到当前 cookie 名后按名比对，未学到时不信任（补一次握手）', async () => {
   const { hasUsableAuthCookie } = await import('../lib/proxy.mjs');
   assert.equal(hasUsableAuthCookie(undefined, null), false, '没有 cookie 头');
   assert.equal(hasUsableAuthCookie('other=1', null), false, '只有无关 cookie');
-  assert.equal(hasUsableAuthCookie('dsh-auth-abc=1', null), true, '还不知道名字时沿用前缀判断');
-  assert.equal(hasUsableAuthCookie('dsh-auth-abc=1', new Set()), true, '空集合等同未知');
+  assert.equal(hasUsableAuthCookie('dsh-auth-abc=1', null), false, '还不知道名字时不信任，补一次握手');
+  assert.equal(hasUsableAuthCookie('dsh-auth-abc=1', new Set()), false, '空集合等同未知，不信任 stale cookie');
   assert.equal(hasUsableAuthCookie('dsh-auth-abc=1', new Set(['dsh-auth-abc'])), true, '名字命中');
   assert.equal(hasUsableAuthCookie('dsh-auth-old=1', new Set(['dsh-auth-new'])), false, '旧名字不命中');
   assert.equal(hasUsableAuthCookie('a=1; dsh-auth-new=2; b=3', new Set(['dsh-auth-new'])), true,
@@ -1426,22 +1429,28 @@ test('陈旧的会话 cookie：代理带 token 重新握手，不再把上游 40
     injectHtml: '', launchToken: () => TOK,
   });
   try {
-    // 浏览器里躺着一个早已失效的 cookie：上游 401 → 代理带 token 重发 → 过渡页 + 新 cookie
+    // 1) 首次进入：没有 cookie → 补 token 握手，代理从 Set-Cookie 学到当前 cookie 名 dsh-auth-dev
+    const first = await requestWithHost(proxy.port, '/', '192.168.1.50:3081', {});
+    assert.equal(first.status, 200, '首次握手成功');
+    assert.equal(first.headers['x-dsh-pocket-handshake'], 'transition');
+
+    // 2) 浏览器里躺着一个早已失效的 cookie（名字是当前 authority 的）：上游 401 → 代理带 token 重发 → 过渡页 + 新 cookie
+    const before = seen.length;
     const stale = await requestWithHost(proxy.port, '/', '192.168.1.50:3081', { cookie: 'dsh-auth-dev=v2.signed-by-previous-process' });
     assert.equal(stale.status, 200, '不再透传上游 401，而是重新握手');
     assert.equal(stale.headers['x-dsh-pocket-handshake'], 'transition', '走 303→过渡页那条路');
     assert.ok(String(stale.headers['set-cookie'] ?? '').includes('dsh-auth-'), '下发新的会话 cookie');
     assert.match(stale.body, /http-equiv="refresh"/, '过渡页随后跳回根路径');
-    assert.equal(seen.length, 2, '一次原请求 + 一次带 token 的重发，没有更多');
-    assert.ok(!seen[0].includes('token='), '第一次仍按 cookie 判定：不补 token');
-    assert.ok(seen[1].includes(`token=${TOK}`), '重发确实带上了启动 token');
+    assert.equal(seen.length, before + 2, '一次原请求 + 一次带 token 的重发，没有更多');
+    assert.ok(!seen[before].includes('token='), '第一次按 cookie 判定（名字命中）：不补 token');
+    assert.ok(seen[before + 1].includes(`token=${TOK}`), '重发确实带上了启动 token');
 
-    // 换到新 cookie 之后：直接 200 首页，不再触发重发
-    const before = seen.length;
+    // 3) 换到新 cookie 之后：直接 200 首页，不再触发重发
+    const afterStale = seen.length;
     const ok = await requestWithHost(proxy.port, '/', '192.168.1.50:3081', { cookie: GOOD_COOKIE });
     assert.equal(ok.status, 200, '有效 cookie 直接返回首页');
     assert.match(ok.body, /index/, '首页内容正确');
-    assert.equal(seen.length, before + 1, '正常访问只打一次上游');
+    assert.equal(seen.length, afterStale + 1, '正常访问只打一次上游');
     assert.ok(!seen[seen.length - 1].includes('token='), '有效 cookie 时不再补 token');
   } finally {
     await proxy.close();
@@ -1511,9 +1520,14 @@ test('陈旧会话 cookie：重发只做一次——token 也不被接受时照�
   const http = await import('node:http');
   const TOK = 'launch-token-abc123';
   let hits = 0;
-  // 上游对任何请求都 401（最坏情况：token 也对不上，例如 dsh web 刚重启换了 token）
+  // 首次请求下发会话 cookie 名让代理学到；此后一律 401（最坏情况：token 也对不上，例如 dsh web 刚重启换了 token）
   const upstream = http.createServer((req, res) => {
     hits += 1;
+    if (hits === 1) {
+      res.writeHead(303, { location: '/', 'set-cookie': 'dsh-auth-dev=fresh; Path=/; HttpOnly' });
+      res.end();
+      return;
+    }
     res.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('dsh web authentication required; reopen the URL printed by dsh web.\n');
   });
@@ -1523,10 +1537,12 @@ test('陈旧会话 cookie：重发只做一次——token 也不被接受时照�
     injectHtml: '', launchToken: () => TOK,
   });
   try {
+    const warm = await requestWithHost(proxy.port, '/', '192.168.1.50:3081', {});
+    assert.equal(warm.status, 200, '先完成一次握手，学到当前 cookie 名');
     const r = await requestWithHost(proxy.port, '/', '192.168.1.50:3081', { cookie: 'dsh-auth-dev=stale' });
     assert.equal(r.status, 401, '重发仍失败时保留上游状态码');
     assert.match(r.body, /dsh web authentication required/, '响应体原样透传');
-    assert.equal(hits, 2, '只重发一次（一次原请求 + 一次重发），不会反复尝试');
+    assert.equal(hits, 3, '首次握手一次 + 原请求一次 + 重发一次，不会反复尝试');
   } finally {
     await proxy.close();
     await new Promise((r) => upstream.close(r));
@@ -1565,9 +1581,8 @@ test('陈旧会话 cookie 也不会无限刷新：浏览器不收新 cookie 时�
     assert.equal(blocked.status, 503, '达到上限后停下，不再自动刷新');
     assert.equal(blocked.headers['x-dsh-pocket-handshake'], 'blocked');
     assert.match(blocked.body, /dsh-pocket-retry/, '提示页给出可操作的出口');
-    // 第 1 次还不知道当前名字：按前缀判定 → 上游 401 → 带 token 重发（2 次上游请求）。
-    // 从上游 Set-Cookie 学到名字后，旧名字的 cookie 直接判定不可用，后续每次只打一次上游。
-    assert.equal(hits, 4, '首次握手两次上游请求，之后每次一次；达到上限后不再打上游');
+    // 旧名字的 cookie 直接判定不可用 → 每次只补 token 打一次上游；达到上限后不再打上游。
+    assert.equal(hits, 3, '每次握手只打一次上游；达到上限后不再打上游');
   } finally {
     await proxy.close();
     await new Promise((r) => upstream.close(r));
@@ -1709,10 +1724,190 @@ test('?token=<原始 PIN> 直达种 HttpOnly cookie，issue #35', async () => {
   }
 });
 
-test('原生 iOS 登录入口不可用时退回公网访问密码登录（上游 PR #227）', async () => {
-  // Pocket for DSH App 连到只跑 dsh-pocket 的电脑时，会先试独立代理才有的
-  // POST /dsh-pocket-ios/login；本插件回 404 让 App 回退到 POST /pocket-login，
-  // 否则 App 把 401 当成「访问密码不对」。
+
+// ---------- issue #185：按「当前上游」的 cookie 名判定会话 ----------
+
+test('issue #185：hasUsableAuthCookie 只认学到的当前 cookie 名，未学到时一律不认（补一次握手）', () => {
+  assert.equal(hasUsableAuthCookie(undefined, null), false);
+  assert.equal(hasUsableAuthCookie('foo=1', new Set(['dsh-auth-current'])), false);
+  assert.equal(hasUsableAuthCookie('dsh-auth-OLDPORT=stale', null), false, '没学到名字 → 不信任（补 token 走一次握手）');
+  assert.equal(hasUsableAuthCookie('dsh-auth-OLDPORT=stale', new Set()), false, '空集合同理（避免 stale cookie 死锁）');
+  assert.equal(hasUsableAuthCookie('dsh-auth-OLDPORT=stale', new Set(['dsh-auth-current'])), false, '旧端口残留 cookie 不算已登录');
+  assert.equal(hasUsableAuthCookie('dsh_pocket_token=x; dsh-auth-current=1', new Set(['dsh-auth-current'])), true);
+});
+
+test('issue #185：旧 authority 的 cookie 不再阻止补 launch token', () => {
+  const names = new Set(['dsh-auth-current']);
+  assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-OLDPORT=stale', 'TOK', names), '/?token=TOK');
+  assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-current=1', 'TOK', names), '/');
+  assert.equal(upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-OLDPORT=stale', 'TOK'), '/?token=TOK', '未学到名字时补一次 token（重启死锁修复）');
+  assert.equal(upstreamPathWithLaunchToken('/?dsh-pocket-auth=1', 'GET', 'dsh-auth-current=1', 'TOK', names), '/?dsh-pocket-auth=1&token=TOK', 'force 仍优先');
+});
+
+test('issue #185：端到端——学到 cookie 名后，旧端口残留 cookie 直接补 token 恢复（不再先吃 401）', async () => {
+  const http = await import('node:http');
+  const TOK = 'launch-185';
+  const COOKIE = 'dsh-auth-current=1';
+  const seen = [];
+  const upstream = http.createServer((req, res) => {
+    seen.push(req.url);
+    const u = new URL(req.url ?? '/', 'http://x');
+    if (u.pathname === '/' && u.searchParams.get('token') === TOK) {
+      res.writeHead(303, { location: '/', 'set-cookie': COOKIE + '; Path=/; HttpOnly' });
+      res.end();
+      return;
+    }
+    if (String(req.headers.cookie ?? '').split(/;\s*/).includes(COOKIE)) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('index');
+      return;
+    }
+    res.writeHead(401, { 'content-type': 'text/plain' });
+    res.end('dsh web authentication required');
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const proxy = await createPocketProxy({
+    port: 0, host: '127.0.0.1', upstream: { host: '127.0.0.1', port: upstream.address().port },
+    injectHtml: '', launchToken: () => TOK, handshakeLimit: 10,
+  });
+  try {
+    // 首次握手：上游下发 Set-Cookie，代理学到确切名字
+    const first = await getWithHost(proxy.port, 'abc.trycloudflare.com');
+    assert.equal(first.status, 200);
+    assert.equal(first.headers['x-dsh-pocket-handshake'], 'transition');
+    // 浏览器里残留的旧 authority cookie：不该再被当成「已登录」而吞掉握手
+    const stale = await getWithHost(proxy.port, 'abc.trycloudflare.com', { cookie: 'dsh-auth-OLDPORT=stale' });
+    assert.equal(stale.status, 200, '旧 cookie 不再导致裸 401 / 反复重连');
+    assert.equal(stale.headers['x-dsh-pocket-handshake'], 'transition', '直接补 token 重做握手');
+    assert.ok(seen[seen.length - 1].includes('token=' + TOK), '确实重新向上游发了 launch token');
+  } finally {
+    await proxy.close();
+    await new Promise((r) => upstream.close(r));
+  }
+});
+
+test('issue #185 重启死锁修复：未学到名字时 stale cookie 不再吞掉首握手，直接补 token 恢复', async () => {
+  const http = await import('node:http');
+  const TOK = 'launch-restart';
+  const COOKIE = 'dsh-auth-FRESH=1';
+  const seen = [];
+  const upstream = http.createServer((req, res) => {
+    seen.push(req.url);
+    const u = new URL(req.url ?? '/', 'http://x');
+    // 模拟真实 DSH：根路径只有 token 握手或有效会话 cookie 才放行，
+    // 旧 authority 的 stale cookie 既非 token 也非当前 cookie → 返回 200 登录页（不 401）。
+    if (u.pathname === '/' && u.searchParams.get('token') === TOK) {
+      res.writeHead(303, { location: '/', 'set-cookie': COOKIE + '; Path=/; HttpOnly' });
+      res.end();
+      return;
+    }
+    if (String(req.headers.cookie ?? '').split(/;\s*/).includes(COOKIE)) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('index');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end('<title>Connect to this Host</title>');
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const proxy = await createPocketProxy({
+    port: 0, host: '127.0.0.1', upstream: { host: '127.0.0.1', port: upstream.address().port },
+    injectHtml: '', launchToken: () => TOK, handshakeLimit: 10,
+  });
+  try {
+    // 首次访问就带旧 authority 的 stale cookie（手机重启 dsh 后的真实状态）。
+    // 修复前：knownAuthNames 空 → 前缀判断 return true → 不补 token → 透传 stale → 卡登录页。
+    // 修复后：不信任未学到的名字 → 补一次 token → 上游 303 + Set-Cookie → 学到名字。
+    const stale = await getWithHost(proxy.port, 'abc.trycloudflare.com', { cookie: 'dsh-auth-OLDPORT=stale' });
+    assert.equal(stale.headers['x-dsh-pocket-handshake'], 'transition', 'stale cookie 被重做握手而非透传');
+    assert.ok(seen[0].includes('token=' + TOK), '首次请求就带了 launch token');
+    // 握手学到名字后，后续裸请求（带新 cookie）直接放行，不再补 token
+    const after = await getWithHost(proxy.port, 'abc.trycloudflare.com', { cookie: COOKIE });
+    assert.equal(after.headers['x-dsh-pocket-handshake'], undefined, '有效 cookie 不再握手');
+  } finally {
+    await proxy.close();
+    await new Promise((r) => upstream.close(r));
+  }
+});
+
+test('issue #185 回归：上游换 cookie 名后旧名字被淘汰，stale cookie 不再被误判', async () => {
+  const http = await import('node:http');
+  const TOK = 'launch-name-change';
+  let COOKIE = 'dsh-auth-AAA=1';
+  const seen = [];
+  const upstream = http.createServer((req, res) => {
+    seen.push(req.url);
+    const u = new URL(req.url ?? '/', 'http://x');
+    if (u.pathname === '/' && u.searchParams.get('token') === TOK) {
+      res.writeHead(303, { location: '/', 'set-cookie': COOKIE + '; Path=/; HttpOnly' });
+      res.end();
+      return;
+    }
+    if (String(req.headers.cookie ?? '').split(/;\s*/).includes(COOKIE)) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('index');
+      return;
+    }
+    res.writeHead(401, { 'content-type': 'text/plain' });
+    res.end('dsh web authentication required');
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const proxy = await createPocketProxy({
+    port: 0, host: '127.0.0.1', upstream: { host: '127.0.0.1', port: upstream.address().port },
+    injectHtml: '', launchToken: () => TOK, handshakeLimit: 10,
+  });
+  try {
+    // 首次握手：代理学到 dsh-auth-AAA
+    const first = await getWithHost(proxy.port, 'abc.trycloudflare.com');
+    assert.equal(first.headers['x-dsh-pocket-handshake'], 'transition');
+
+    // 模拟上游/桌面重启换端口：会话 cookie 名变成 BBB
+    COOKIE = 'dsh-auth-BBB=1';
+    // force 参数绕过 cookie 判定，让上游下发新名字，代理据此淘汰旧名
+    const forced = await requestWithHost(proxy.port, '/?dsh-pocket-auth=1', 'abc.trycloudflare.com', { cookie: 'dsh-auth-AAA=stale' });
+    assert.equal(forced.headers['x-dsh-pocket-handshake'], 'transition');
+
+    // 关键：带旧 AAA 的 stale cookie 应当直接补 token（旧名已淘汰），
+    // 而不是被当成当前会话 → 上游 401 → 再靠 303 兜底。
+    const stale = await getWithHost(proxy.port, 'abc.trycloudflare.com', { cookie: 'dsh-auth-AAA=stale' });
+    assert.equal(stale.headers['x-dsh-pocket-handshake'], 'transition', '旧名字淘汰后应直接补 token');
+    assert.ok(seen[seen.length - 1].includes('token=' + TOK), '确实重发了 launch token');
+  } finally {
+    await proxy.close();
+    await new Promise((r) => upstream.close(r));
+  }
+});
+
+test('issue #217：XHR 风格请求拿到原始 401，不被 303 重做握手劫持', async () => {
+  const http = await import('node:http');
+  const upstream = http.createServer((_req, res) => {
+    res.writeHead(401, { 'content-type': 'text/plain' });
+    res.end('dsh web authentication required');
+  });
+  await new Promise((r) => upstream.listen(0, '127.0.0.1', r));
+  const proxy = await createPocketProxy({
+    port: 0, host: '127.0.0.1', upstream: { host: '127.0.0.1', port: upstream.address().port },
+    injectHtml: '', launchToken: () => 'TOK', handshakeLimit: 10,
+  });
+  try {
+    // 首次浏览器导航：未学到 cookie 名时补一次 token（#185 重启死锁修复）。
+    // 本 mock 对带 token 也恒 401（模拟上游拒发），代理不应改写成 303 重做握手，
+    // 浏览器导航拿到的是上游原始 401。
+    const nav = await getWithHost(proxy.port, 'abc.trycloudflare.com', { cookie: 'dsh-auth-abc=stale' });
+    assert.equal(nav.status, 401, '浏览器导航拿到上游原始 401（未被代理 303 劫持）');
+    // XHR/fetch（accept: application/json）必须拿到原始 401，否则会把跳转后的 HTML 当接口响应解析
+    const xhr = await requestWithHost(proxy.port, '/', 'abc.trycloudflare.com', {
+      cookie: 'dsh-auth-abc=stale', accept: 'application/json',
+    });
+    assert.equal(xhr.status, 401, 'XHR 应透传上游 401');
+    assert.match(xhr.body, /authentication required/);
+  } finally {
+    await proxy.close();
+    await new Promise((r) => upstream.close(r));
+  }
+});
+
+test('原生 iOS 登录入口不可用时退回公网访问密码登录', async () => {
   const pin = 'test123456';
   const up = createServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html' });
@@ -1846,4 +2041,39 @@ test('PIN 登录后由代理补启动 token：不会落到官方的二次登录�
     await proxy.close();
     await new Promise((r) => upstream.close(r));
   }
+});
+
+// ---------- issue #239：按 authority 精确算出上游会话 cookie 名 ----------
+
+test('issue #239：dshAuthCookieName 算出的名字与上游下发的一致', async () => {
+  const { dshAuthCookieName } = await import('../lib/proxy.mjs');
+  // 上游把会话 cookie 命名为 dsh-auth-<sha256(authority) 的 base64url 编码>
+  assert.equal(
+    dshAuthCookieName('127.0.0.1:63187'),
+    'dsh-auth-yyBoP4y-pmHklEj4hoNx-_uKbXikt82xzeSnrkeS-9Y',
+  );
+  // 端口不同 → 名字不同（旧端口的 cookie 不能被当成当前会话）
+  assert.notEqual(dshAuthCookieName('127.0.0.1:1234'), dshAuthCookieName('127.0.0.1:63187'));
+});
+
+test('issue #239：hasUsableAuthCookie 认得按 authority 算出的名字', async () => {
+  const { hasUsableAuthCookie, dshAuthCookieName } = await import('../lib/proxy.mjs');
+  const expected = dshAuthCookieName('127.0.0.1:63187');
+  assert.equal(hasUsableAuthCookie('dsh_pocket_token=x; ' + expected + '=1', null, expected), true);
+  assert.equal(hasUsableAuthCookie('dsh-auth-OLDPORT=stale', null, expected), false, '旧端口 cookie 不算已登录');
+});
+
+test('issue #239：upstreamPathWithLaunchToken 用算出的名字判断会话，省掉一次失败握手', async () => {
+  const { upstreamPathWithLaunchToken, dshAuthCookieName } = await import('../lib/proxy.mjs');
+  const expected = dshAuthCookieName('127.0.0.1:63187');
+  assert.equal(
+    upstreamPathWithLaunchToken('/', 'GET', expected + '=1', 'TOK', null, expected),
+    '/',
+    '算出的名字匹配 → 不补 token',
+  );
+  assert.equal(
+    upstreamPathWithLaunchToken('/', 'GET', 'dsh-auth-OLDPORT=stale', 'TOK', null, expected),
+    '/?token=TOK',
+    '旧端口 cookie → 补 token',
+  );
 });
