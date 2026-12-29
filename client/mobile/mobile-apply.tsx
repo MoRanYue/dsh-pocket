@@ -5,7 +5,7 @@ import { MobileNavOverlay } from './MobileNavOverlay.tsx'
 import { MobileDrawerFooter } from './MobileDrawerFooter.tsx'
 import { startAddWorkspaceHider } from './add-workspace.ts'
 import { MOBILE_CSS } from './mobile.css.ts'
-import { startMobileEnterKey } from './enter-key.mjs'
+import { installComposerEnterGuard } from './composer-enter.ts'
 import { NS, en, ja, zh } from './locales.ts'
 import type { MobileNavKey } from './locales.ts'
 import { resolveLayout, persistLayoutFromUrl } from './layout-mode.mjs'
@@ -38,6 +38,13 @@ export function mobileApply(ctx): void {
   const stored = persistLayoutFromUrl(urlValue);
   const layout = resolveLayout({ urlValue, stored, narrowMatch: narrowMQ.matches });
   document.body?.setAttribute('data-dsh-pocket-layout', layout);
+  // 软键盘上的 Enter/换行键只换行、不发送（composer-enter.ts）。
+  // 装在 layout 早退之前：手机即使显式选了 desktop 布局，也不该被软键盘回车
+  // 把草稿发出去；非触屏桌面端在事件里被判掉，行为不变。
+  ctx.effect(
+    () => installComposerEnterGuard(),
+    'dsh-mobile-nav: touch keyboard Enter inserts a line break instead of sending',
+  )
   if (layout === 'desktop') return;
   // 强制 mobile：narrow 永远 true；宽度变化不再切换（用户已显式选 mobile）
   // auto 模式：narrow 是真实的 matchMedia，宽度变化会触发 effect 挂载/卸载
@@ -58,12 +65,6 @@ export function mobileApply(ctx): void {
       tag.remove()
     }
   }, 'dsh-mobile-nav: styles')
-
-  // 手机软键盘的回车 = 换行：虚拟键盘上没有 Shift+Enter，官方把裸回车当发送，
-  // 长段落就永远敲不出来。这里只在捕获阶段把软键盘的裸回车改写成 Shift+Enter
-  // （详见 enter-key.mjs）；接了物理键盘的移动端识别为硬件键盘，保持官方的
-  // 「回车发送、Shift+Enter 换行」。
-  ctx.effect(() => startMobileEnterKey(), 'dsh-mobile-nav: soft-keyboard Enter inserts a line break')
 
   // Phone chrome: KEEP the system status bar (no fullscreen) and make it
   // blend into the page. On narrow screens:

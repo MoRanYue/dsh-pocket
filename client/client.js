@@ -1440,73 +1440,83 @@ var MOBILE_CSS = `
 
 `;
 
-// client/mobile/enter-key.mjs
-var SOFT_KEYBOARD_GAP = 80;
-var COMPOSER_INPUT = "[data-composer-input]";
-function classifyEnter(event, env) {
-  if (event.key !== "Enter") return "pass";
-  if (!env.coarsePointer) return "pass";
-  if (event.isComposing === true || event.keyCode === 229) return "pass";
-  if (event.shiftKey === true || event.altKey === true || event.ctrlKey === true || event.metaKey === true) return "pass";
-  if (event.firesTouchEvents === false) return "pass";
-  if (event.firesTouchEvents === true) return "line-break";
-  return env.softKeyboardOpen ? "line-break" : "pass";
-}
-function softKeyboardOpen(view) {
-  const visual = view?.visualViewport;
-  if (!visual) return true;
-  return view.innerHeight - visual.height > SOFT_KEYBOARD_GAP;
-}
-function firesTouchEvents(event) {
-  const caps = event.sourceCapabilities;
-  return typeof caps?.firesTouchEvents === "boolean" ? caps.firesTouchEvents : null;
-}
-function coarsePointer(view) {
-  return typeof view.matchMedia === "function" && view.matchMedia("(pointer: coarse)").matches;
-}
-function rewriteAsShiftEnter(event) {
+// client/mobile/composer-enter.ts
+var COMPOSER_INPUT_SELECTOR = "[data-composer-input]";
+var LISTBOX_SELECTOR = '[role="listbox"]';
+function isSoftKeyboardDevice() {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
   try {
-    Object.defineProperty(event, "shiftKey", { configurable: true, value: true });
-    return true;
+    if (window.matchMedia("(pointer: coarse)").matches) return true;
+    return window.matchMedia("(hover: none)").matches && (navigator.maxTouchPoints ?? 0) > 0;
   } catch {
-    event.preventDefault();
-    event.stopPropagation();
     return false;
   }
 }
-function insideComposer(event, view) {
+function isComposerEnter(event) {
+  if (event.defaultPrevented || event.key !== "Enter") return false;
+  if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false;
+  if (event.isComposing || event.keyCode === 229) return false;
+  if (typeof event.getModifierState === "function" && event.getModifierState("AltGraph")) return false;
   const target = event.target;
-  if (target instanceof view.Element && target.closest?.(COMPOSER_INPUT) != null) return true;
-  if (typeof event.composedPath !== "function") return false;
-  return event.composedPath().some(
-    (node) => node instanceof view.Element && node.hasAttribute?.(COMPOSER_INPUT) === true
-  );
+  if (!(target instanceof Element)) return false;
+  const input = target.closest(COMPOSER_INPUT_SELECTOR);
+  if (!(input instanceof HTMLElement) || !input.isContentEditable) return false;
+  return !input.hasAttribute("data-composer-composing");
 }
-function startMobileEnterKey(view = globalThis.window) {
-  if (!view) return () => {
-  };
-  const doc = view.document;
+function findVisibleHighlightedListbox(input) {
+  const candidates = [];
+  const controls = input.getAttribute("aria-controls");
+  if (controls) {
+    for (const id of controls.split(/\s+/)) {
+      const el = id ? document.getElementById(id) : null;
+      if (el) candidates.push(el);
+    }
+  }
+  if (candidates.length === 0) {
+    const container = input.parentElement ?? document.body;
+    candidates.push(...Array.from(container.querySelectorAll(LISTBOX_SELECTOR)));
+    if (candidates.length === 0) candidates.push(...Array.from(document.querySelectorAll(LISTBOX_SELECTOR)));
+  }
+  for (const el of candidates) {
+    if (!el.hasAttribute("aria-activedescendant")) continue;
+    if (el.getClientRects().length === 0) continue;
+    return el;
+  }
+  return null;
+}
+function claimShiftEnter(event) {
+  try {
+    Object.defineProperty(event, "shiftKey", { value: true, configurable: true });
+    if (typeof event.getModifierState === "function") {
+      const original = event.getModifierState.bind(event);
+      Object.defineProperty(event, "getModifierState", {
+        value(key) {
+          return key === "Shift" ? true : original(key);
+        },
+        configurable: true
+      });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+function installComposerEnterGuard(options = {}) {
+  const softKeyboard = options.isSoftKeyboard ?? isSoftKeyboardDevice;
+  const hasHighlightedMenu = options.hasHighlightedMenu ?? ((input) => findVisibleHighlightedListbox(input) !== null);
   const onKeyDown = (event) => {
-    if (event.defaultPrevented === true) return;
-    if (!insideComposer(event, view)) return;
-    const policy = classifyEnter(
-      {
-        key: event.key,
-        isComposing: event.isComposing,
-        keyCode: event.keyCode,
-        shiftKey: event.shiftKey,
-        altKey: event.altKey,
-        ctrlKey: event.ctrlKey,
-        metaKey: event.metaKey,
-        firesTouchEvents: firesTouchEvents(event)
-      },
-      { coarsePointer: coarsePointer(view), softKeyboardOpen: softKeyboardOpen(view) }
-    );
-    if (policy !== "line-break") return;
-    rewriteAsShiftEnter(event);
+    if (!softKeyboard()) return;
+    if (!isComposerEnter(event)) return;
+    const target = event.target;
+    const input = target instanceof Element ? target.closest(COMPOSER_INPUT_SELECTOR) : null;
+    if (!(input instanceof Element)) return;
+    if (hasHighlightedMenu(input)) return;
+    claimShiftEnter(event);
   };
-  doc.addEventListener("keydown", onKeyDown, true);
-  return () => doc.removeEventListener("keydown", onKeyDown, true);
+  window.addEventListener("keydown", onKeyDown, true);
+  return () => {
+    window.removeEventListener("keydown", onKeyDown, true);
+  };
 }
 
 // client/mobile/locales.ts
@@ -1562,6 +1572,10 @@ function mobileApply(ctx) {
   const stored = persistLayoutFromUrl(urlValue);
   const layout = resolveLayout({ urlValue, stored, narrowMatch: narrowMQ.matches });
   document.body?.setAttribute("data-dsh-pocket-layout", layout);
+  ctx.effect(
+    () => installComposerEnterGuard(),
+    "dsh-mobile-nav: touch keyboard Enter inserts a line break instead of sending"
+  );
   if (layout === "desktop") return;
   let narrow = narrowMQ;
   if (layout === "mobile") {
@@ -1580,7 +1594,6 @@ function mobileApply(ctx) {
       tag.remove();
     };
   }, "dsh-mobile-nav: styles");
-  ctx.effect(() => startMobileEnterKey(), "dsh-mobile-nav: soft-keyboard Enter inserts a line break");
   ctx.effect(() => {
     const viewport = document.querySelector('meta[name="viewport"]');
     const originalViewport = viewport?.content ?? "";
