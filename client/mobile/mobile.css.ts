@@ -169,9 +169,18 @@ export const MOBILE_CSS = `
      data-sidebar-drawer，列宽与抽屉定位都由官方算好。插件不再重画它：
      下面所有 drawer 结构规则都挂在 :not([data-sidebar-drawer]) 上，只在
      没有官方抽屉的老版本宿主生效。768–1023px 的图标 rail 也交还官方。 */
+  /* issue #273：底部输入框/统计条被 iOS Safari 悬浮底栏与手势条压住。
+     iOS 26 Safari 的底部栏在「浮层态」里既不体现在 100dvh / innerHeight，
+     也不体现在 env(safe-area-inset-bottom)（恒为 0），纯 CSS 测不出来。
+     由 mobile-apply.tsx 发布 --dshp-vvh（visualViewport.height）与
+     --dshp-bar（仅在 iOS 浏览器标签页满屏浮层态为 72px），把 frame 收进
+     实际可见区域。未发布变量时退化为 100dvh - 0px，零行为变化；
+     standalone（主屏 WebApp）与 Android 的 --dshp-bar 恒为 0px。 */
   [data-mobile-nav="frame"] {
     position: relative !important;
     padding-top: env(safe-area-inset-top, 0px) !important;
+    height: calc(var(--dshp-vvh, 100dvh) - var(--dshp-bar, 0px)) !important;
+    max-height: calc(var(--dshp-vvh, 100dvh) - var(--dshp-bar, 0px)) !important;
   }
   [data-mobile-nav="frame"]:not([data-sidebar-drawer]) {
     grid-template-columns: minmax(0, 1fr) 0 0 !important;
