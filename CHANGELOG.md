@@ -1,3 +1,23 @@
+# [3.2.0](https://github.com/MoRanYue/dsh-pocket/compare/v3.1.5...v3.2.0) (2027-01-02)
+
+
+### Bug Fixes
+
+* [#271](https://github.com/MoRanYue/dsh-pocket/issues/271) 快速隧道 429 长冷却自动恢复 + [#273](https://github.com/MoRanYue/dsh-pocket/issues/273) iOS Safari 底部安全区补偿 ([729b817](https://github.com/MoRanYue/dsh-pocket/commit/729b817ac06efafe836a2d76c1a9047543373752))
+* **client:** 侧边栏手机访问面板内容水平居中 ([0a00bf1](https://github.com/MoRanYue/dsh-pocket/commit/0a00bf139da42b0dc3162bfc4f1efd9fe8dcb4a2))
+* **client:** 去掉赞助区空态文案并改用上分隔线 ([787db7d](https://github.com/MoRanYue/dsh-pocket/commit/787db7dfe8625538e01f80191f223613b96fb081))
+* **client:** 赞助展示区改为手机访问头部下的紧凑信息带 ([d69a331](https://github.com/MoRanYue/dsh-pocket/commit/d69a331a157b61b6ac7c49c36f1814f1b5a9235f))
+* **client:** 赞助展示区改放在手机访问卡片下方而非右侧 ([8cb3fae](https://github.com/MoRanYue/dsh-pocket/commit/8cb3fae085d022451a8a7159eb8cf461ebfa2bff))
+* **proxy:** 补齐 DSH 0.3 连接层在旧版 WebView 缺失的 polyfill ([#274](https://github.com/MoRanYue/dsh-pocket/issues/274)) ([d2124ad](https://github.com/MoRanYue/dsh-pocket/commit/d2124ad0717fbbfc5542bae4b5a1cad2f3e2fd7e))
+* 修复并发启动代理泄漏、CLI 短 PIN 登录被拦、隧道配置部分写入等问题 ([44060e3](https://github.com/MoRanYue/dsh-pocket/commit/44060e3c8871b207b4668dbb89fe96896ca0f573))
+
+
+### Features
+
+* **client:** 侧边栏手机访问面板新增纯展示赞助区（仅留邮箱） ([9f1f5b8](https://github.com/MoRanYue/dsh-pocket/commit/9f1f5b84d9727eabc8f71865676a7469e6deea7f))
+* **client:** 侧边栏新增「手机访问」独立入口，与设置页入口并存 ([1279d41](https://github.com/MoRanYue/dsh-pocket/commit/1279d41562d53ac309e88309fae1fa72ac52df2b))
+* 地址模式新增「不使用隧道」，支持自建反向代理且不拉 cloudflared ([#268](https://github.com/MoRanYue/dsh-pocket/issues/268), [#270](https://github.com/MoRanYue/dsh-pocket/issues/270)) ([d794882](https://github.com/MoRanYue/dsh-pocket/commit/d79488256f4612cfa225dee17793670a9a35e258)), closes [#261](https://github.com/MoRanYue/dsh-pocket/issues/261)
+
 ## [3.1.5](https://github.com/MoRanYue/dsh-pocket/compare/v3.1.4...v3.1.5) (2026-12-29)
 
 
