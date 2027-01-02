@@ -4,7 +4,8 @@
 // 隧道一关、或命名隧道因 Token 无效而启动失败，tunnelUrl 恒为 null，
 // 用户就再也点不到固定域名配置——正是最需要改配置的时候。
 //
-// 现在外层只要求 status 已加载；二维码、防钓鱼提示、访问密码三块仍然要求 tunnelUrl。
+// 现在外层只要求 status 已加载；二维码、防钓鱼提示两块仍然要求 tunnelUrl。
+// 访问密码行在「隧道开启」或「不使用隧道（off）」模式下显示（上游 #268）。
 //
 // 源码与打包产物两处都要查（只改源码不重建，运行的是旧 bundle）。esbuild 把 `h(...)`
 // 编译成 `createElement("div", ...)`，元素工厂的写法在两边不同，所以断言按文件分别给。
@@ -31,20 +32,20 @@ for (const { file, text, make } of divOpeners) {
   });
 }
 
-test('二维码 / 防钓鱼提示 / 访问密码仍只在隧道开启后显示（源码）', () => {
+test('二维码 / 防钓鱼提示只在隧道开启后显示，访问密码在隧道或 off 模式下显示（源码）', () => {
   assert.match(SOURCE, /tunnelUrl \? qrArea\(status\.tunnelQr, tunnelUrl,/, '二维码要等隧道地址出现');
   assert.match(SOURCE, /tunnelUrl \? h\('div', \{ style: \{ marginTop: 8, fontSize: 12, lineHeight: 1\.5/, '防钓鱼提示同样要等隧道地址');
-  assert.match(SOURCE, /tunnelUrl && status\.accessToken/, '访问密码行要同时满足隧道开启与密码存在');
+  assert.match(SOURCE, /\(tunnelUrl \|\| offMode\) && status\.accessToken/, '访问密码行在隧道开启或 off 模式下且密码存在时显示');
 });
 
-test('二维码 / 防钓鱼提示 / 访问密码仍只在隧道开启后显示（打包产物）', () => {
+test('二维码 / 防钓鱼提示只在隧道开启后显示，访问密码在隧道或 off 模式下显示（打包产物）', () => {
   assert.match(BUNDLE, /tunnelUrl \? qrArea\(status\.tunnelQr, tunnelUrl,/, '二维码要等隧道地址出现');
   assert.match(BUNDLE, /tunnelUrl \? \(0, import_react2\.createElement\)\("div", \{ style: \{ marginTop: 8, fontSize: 12, lineHeight: 1\.5/, '防钓鱼提示同样要等隧道地址');
-  assert.match(BUNDLE, /tunnelUrl && status\.accessToken/, '访问密码行要同时满足隧道开启与密码存在');
+  assert.match(BUNDLE, /\(tunnelUrl \|\| offMode\) && status\.accessToken/, '访问密码行在隧道开启或 off 模式下且密码存在时显示');
 });
 
 test('固定域名入口在隧道关闭时仍可达（源码）', () => {
   assert.ok(SOURCE.includes("row(t('modeLabel')"), '地址模式行仍在');
-  assert.match(SOURCE, /onClick: namedMode \? switchToQuick/, '固定域名按钮仍能切模式');
+  assert.match(SOURCE, /onClick: \(namedMode \|\| offMode\) \? switchToQuick/, '隧道模式按钮仍能切到快速模式');
   assert.match(SOURCE, /POCKET_ENDPOINTS\.tunnelSetConfig/, '保存入口仍走 tunnel.setConfig');
 });
